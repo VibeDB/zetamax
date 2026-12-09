@@ -1,3 +1,4 @@
+import { durationChoice } from './duration';
 import type { ChainConfig, Operation, Operator, RangePair, Settings, StandardConfig } from './types';
 import { OPERATIONS, OPERATORS } from './types';
 
@@ -141,7 +142,7 @@ export function stableSettingsJson(settings: Settings): string {
     settings.chain.parentheses ? 1 : 0,
     operators,
   ].join(',');
-  return `${settings.mode}|${settings.durationSec}|${standard}|${chain}`;
+  return `${settings.mode}|${settings.durationSec ?? 'inf'}|${standard}|${chain}`;
 }
 
 export function sameSettings(a: Settings, b: Settings): boolean {
@@ -153,8 +154,8 @@ export function matchingPreset(settings: Settings): Preset | null {
 }
 
 export function settingsError(settings: Settings): string | null {
-  if (!Number.isInteger(settings.durationSec) || settings.durationSec < 5 || settings.durationSec > 1800) {
-    return 'Duration should be between 5 and 1800 seconds.';
+  if (settings.durationSec !== null && !isAllowedDuration(settings.durationSec)) {
+    return 'Choose a duration.';
   }
   for (const operation of OPERATIONS) {
     const message = rangeError(operationLabel(operation), settings.standard.ranges[operation]);
@@ -227,8 +228,10 @@ export function loadSettings(storage: Pick<Storage, 'getItem'>): Settings {
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!isSettings(parsed)) return defaultSettings();
-    if (settingsError(parsed)) return defaultSettings();
-    return parsed;
+    const normalized = cloneSettings(parsed);
+    normalized.durationSec = durationChoice(parsed.durationSec);
+    if (settingsError(normalized)) return defaultSettings();
+    return normalized;
   } catch {
     return defaultSettings();
   }
@@ -241,7 +244,7 @@ export function saveSettings(storage: Pick<Storage, 'setItem'>, settings: Settin
 export function isSettings(value: unknown): value is Settings {
   if (!isRecord(value)) return false;
   if (value.mode !== 'standard' && value.mode !== 'chain') return false;
-  if (typeof value.durationSec !== 'number') return false;
+  if (!isStoredDuration(value.durationSec)) return false;
   if (!isStandardConfig(value.standard) || !isChainConfig(value.chain)) return false;
   return true;
 }
@@ -272,6 +275,14 @@ function isRangePair(value: unknown): value is RangePair {
   return ['leftMin', 'leftMax', 'rightMin', 'rightMax'].every((key) => typeof value[key] === 'number');
 }
 
+function isStoredDuration(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isInteger(value) && value > 0);
+}
+
+function isAllowedDuration(value: number): boolean {
+  return durationChoice(value) === value;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -282,14 +293,18 @@ export function combinationLabel(settings: Settings): string {
   if (settings.mode === 'chain') {
     const symbols = operatorGlyphs(settings.chain);
     const parens = settings.chain.parentheses ? 'parens' : 'no parens';
-    return `Chains ${settings.durationSec}s · ${settings.chain.opCount} ops · ${settings.chain.min}–${settings.chain.max} · ${parens} · ${symbols}`;
+    return `Chains ${durationText(settings.durationSec)} · ${settings.chain.opCount} ops · ${settings.chain.min}–${settings.chain.max} · ${parens} · ${symbols}`;
   }
   const parts = OPERATIONS.filter((operation) => settings.standard.enabled[operation]).map((operation) => {
     const range = settings.standard.ranges[operation];
     const symbol = operation === 'add' ? '+' : operation === 'sub' ? '−' : operation === 'mul' ? '×' : '÷';
     return `${symbol} ${range.leftMin}–${range.leftMax},${range.rightMin}–${range.rightMax}`;
   });
-  return `Standard ${settings.durationSec}s · ${parts.join(' · ')}`;
+  return `Standard ${durationText(settings.durationSec)} · ${parts.join(' · ')}`;
+}
+
+function durationText(seconds: number | null): string {
+  return seconds === null ? '∞' : `${seconds}s`;
 }
 
 function operatorGlyphs(chain: ChainConfig): string {

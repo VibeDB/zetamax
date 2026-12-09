@@ -36,8 +36,16 @@
           </div>
 
           <div class="field">
-            <label for="duration">Duration (seconds)</label>
-            <input id="duration" type="number" min="5" max="1800" step="1" inputmode="numeric" />
+            <label for="duration">Duration</label>
+            <select id="duration">
+              <option value="30">30 s</option>
+              <option value="60">60 s</option>
+              <option value="120">120 s</option>
+              <option value="180">180 s</option>
+              <option value="300">300 s</option>
+              <option value="600">600 s</option>
+              <option value="inf">∞</option>
+            </select>
           </div>
 
           <fieldset id="standard-fields">

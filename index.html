@@ -149,18 +149,21 @@
         <p class="stat"><span class="label">Score</span> <span id="score">0</span></p>
         <p class="stat" id="timer">2:00</p>
       </header>
-      <div class="play-main">
-        <p id="problem" class="problem"></p>
-        <input
-          id="answer"
-          class="answer"
-          type="text"
-          inputmode="numeric"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          aria-label="Answer"
-        />
+      <div class="play-main" id="play-main">
+        <div class="equation" id="equation">
+          <span id="problem"></span>
+          <span aria-hidden="true">=</span>
+          <input
+            id="answer"
+            class="answer"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            aria-label="Answer"
+          />
+        </div>
       </div>
       <p class="hints"><kbd>R</kbd> restart · <kbd>Esc</kbd> end</p>
     </section>

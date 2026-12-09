@@ -263,36 +263,41 @@ kbd {
 .play-main {
   flex: 1;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
   align-items: center;
-  gap: 1.5rem;
-  padding: 2rem 1.25rem 3rem;
+  justify-content: center;
+  padding: 2rem 1.5rem 3rem;
+  min-width: 0;
 }
 
-.problem {
+.equation {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.3em;
+  max-width: 100%;
+  white-space: nowrap;
   font-family: Georgia, "Iowan Old Style", Palatino, "Palatino Linotype", serif;
-  font-size: clamp(2.2rem, 6vw, 4.6rem);
-  line-height: 1.15;
-  text-align: center;
   font-variant-numeric: tabular-nums;
-  max-width: 18ch;
+  line-height: 1;
+  font-size: 4.5rem;
 }
 
 .answer {
-  font-family: Georgia, "Iowan Old Style", Palatino, serif;
-  font-size: 2.6rem;
-  text-align: center;
-  width: 8ch;
+  font: inherit;
+  color: inherit;
+  width: 1ch;
+  min-width: 0;
+  padding: 0 0 0.05em;
   border: 0;
-  border-bottom: 2px solid var(--ink);
+  border-bottom: 0.045em solid var(--ink);
   border-radius: 0;
   background: transparent;
-  font-variant-numeric: tabular-nums;
-  padding: 0.1rem 0 0.2rem;
+  line-height: 1;
+  text-align: left;
 }
 
-.answer:focus {
+input.answer:focus,
+input.answer:focus-visible {
   outline: none;
   border-bottom-color: var(--accent);
 }

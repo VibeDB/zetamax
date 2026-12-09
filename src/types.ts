@@ -24,7 +24,8 @@ export interface ChainConfig {
 
 export interface Settings {
   mode: 'standard' | 'chain';
-  durationSec: number;
+  /** Null is an unlimited drill. */
+  durationSec: number | null;
   standard: StandardConfig;
   chain: ChainConfig;
 }
@@ -42,7 +43,8 @@ export interface SessionRecord {
   mode: 'standard' | 'chain';
   settings: Settings;
   score: number;
-  durationSec: number;
+  /** Null when the drill had no time limit. */
+  durationSec: number | null;
   elapsedMs: number;
   completed: boolean;
   questions: QuestionRecord[];

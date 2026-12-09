@@ -1,5 +1,6 @@
 import { renderBarChart, renderScoreChart } from './charts';
 import { generateChain } from './chain';
+import { drillEnding, durationChoice, escapeAction } from './duration';
 import { formatClock, formatDuration, formatSeconds, formatWhen } from './format';
 import {
   loadHistory,
@@ -8,6 +9,7 @@ import {
   saveHistory,
   scoreSeries,
   serializeHistory,
+  sessionScoreText,
   slowestOperations,
 } from './history';
 import { drillRecap } from './recap';
@@ -51,7 +53,7 @@ const screens: Record<ScreenName, HTMLElement> = {
 
 const form = must<HTMLFormElement>('settings-form');
 const presetSelect = must<HTMLSelectElement>('preset');
-const durationInput = must<HTMLInputElement>('duration');
+const durationInput = must<HTMLSelectElement>('duration');
 const opCountInput = must<HTMLInputElement>('op-count');
 const operandMinInput = must<HTMLInputElement>('operand-min');
 const operandMaxInput = must<HTMLInputElement>('operand-max');
@@ -120,8 +122,9 @@ function onKeyDown(event: KeyboardEvent): void {
 
   if (event.key === 'Escape') {
     event.preventDefault();
-    if (screen === 'play') finish('escape');
-    else if (screen === 'end' || screen === 'history') show('settings');
+    const action = escapeAction(screen, event.repeat);
+    if (action === 'finish') finish('escape');
+    else if (action === 'leave') show('settings');
     return;
   }
 
@@ -180,7 +183,7 @@ function begin(current: Settings): void {
   live = {
     settings: snapshot,
     startedAt: now,
-    endsAt: now + snapshot.durationSec * 1000,
+    endsAt: snapshot.durationSec === null ? Number.POSITIVE_INFINITY : now + snapshot.durationSec * 1000,
     questions: [],
     current: {
       prompt: first.prompt,
@@ -220,11 +223,7 @@ function finish(reason: 'time' | 'escape'): void {
   const session = live;
   live = null;
   stopTimer();
-  const completed = reason === 'time';
-  if (!completed && session.questions.length === 0) {
-    show('settings');
-    return;
-  }
+  const { completed } = drillEnding(reason, session.settings.durationSec);
   const saved = archive(session, completed);
   renderEnd(saved);
   show('end');
@@ -248,9 +247,15 @@ function advance(): void {
 
 function tick(): void {
   if (!live) return;
-  const left = live.endsAt - performance.now();
-  timerEl.textContent = formatClock(left);
-  if (left <= 0) finish('time');
+  renderTimer();
+  if (live.settings.durationSec !== null && performance.now() >= live.endsAt) finish('time');
+}
+
+function renderTimer(): void {
+  if (!live) return;
+  const elapsed = performance.now() - live.startedAt;
+  timerEl.textContent =
+    live.settings.durationSec === null ? formatClock(elapsed) : formatClock(live.endsAt - performance.now());
 }
 
 function onAnswer(): void {
@@ -265,7 +270,7 @@ function onAnswer(): void {
     answer: live.current.answer,
   });
   scoreEl.textContent = String(live.questions.length);
-  if (performance.now() >= live.endsAt) {
+  if (live.settings.durationSec !== null && performance.now() >= live.endsAt) {
     finish('time');
     return;
   }
@@ -278,7 +283,7 @@ function renderLive(): void {
   answerInput.value = '';
   answerInput.style.width = `${String(live.current.answer).length}ch`;
   scoreEl.textContent = String(live.questions.length);
-  timerEl.textContent = formatClock(live.endsAt - performance.now());
+  renderTimer();
   fitEquation();
   answerInput.focus();
 }
@@ -301,15 +306,10 @@ function renderEnd(session: SessionRecord): void {
   endOps.replaceChildren();
   endSlow.replaceChildren();
   if (recap.score === 0) {
-    endDetail.textContent = session.completed
-      ? `None answered in ${formatDuration(session.durationSec)}.`
-      : 'Stopped early.';
+    endDetail.textContent = emptyDetail(session);
     return;
   }
-  const timing = session.completed
-    ? `in ${formatDuration(session.durationSec)}`
-    : `stopped at ${formatClock(session.elapsedMs)} of ${formatDuration(session.durationSec)}`;
-  endDetail.textContent = `${timing} · ${formatSeconds(recap.averageMs)} average`;
+  endDetail.textContent = `${timingDetail(session)} · ${formatSeconds(recap.averageMs)} average`;
   for (const operation of recap.operations) {
     const item = document.createElement('span');
     item.textContent = `${operation.mark} ${operation.count} · ${formatSeconds(operation.avgMs)}`;
@@ -332,6 +332,20 @@ function renderEnd(session: SessionRecord): void {
     list.append(row);
   }
   endSlow.append(heading, list);
+}
+
+function emptyDetail(session: SessionRecord): string {
+  if (session.durationSec === null) return `None answered in ${formatClock(session.elapsedMs)}.`;
+  if (!session.completed) return 'Stopped early.';
+  return `None answered in ${formatDuration(session.durationSec)}.`;
+}
+
+function timingDetail(session: SessionRecord): string {
+  if (session.durationSec === null) return `in ${formatClock(session.elapsedMs)}`;
+  if (!session.completed) {
+    return `stopped at ${formatClock(session.elapsedMs)} of ${formatDuration(session.durationSec)}`;
+  }
+  return `in ${formatDuration(session.durationSec)}`;
 }
 
 function archive(session: Live, completed: boolean): SessionRecord {
@@ -408,7 +422,7 @@ function renderHistory(): void {
     row.append(
       cell(formatWhen(session.date)),
       setupCell(session),
-      cell(session.completed ? String(session.score) : `${session.score} partial`),
+      cell(sessionScoreText(session)),
       cell(averageText(session)),
     );
     body.append(row);
@@ -525,7 +539,7 @@ function buildPresetOptions(): void {
 
 function fillForm(value: Settings): void {
   filling = true;
-  durationInput.value = String(value.durationSec);
+  durationInput.value = value.durationSec === null ? 'inf' : String(durationChoice(value.durationSec));
   for (const operation of OPERATIONS) {
     const row = opRow(operation);
     field(row, 'enabled').checked = value.standard.enabled[operation];
@@ -568,7 +582,7 @@ function readForm(): Settings {
   const mode = modeInput?.value === 'chain' ? 'chain' : 'standard';
   return {
     mode,
-    durationSec: readNum(durationInput),
+    durationSec: readDuration(durationInput.value),
     standard: { enabled, ranges },
     chain: {
       opCount: readNum(opCountInput),
@@ -608,6 +622,12 @@ function operatorBox(operator: Operator): HTMLInputElement {
 function radio(name: string, value: string): void {
   const input = document.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`);
   if (input) input.checked = true;
+}
+
+function readDuration(value: string): number | null {
+  if (value === 'inf') return null;
+  const parsed = Number(value);
+  return durationChoice(Number.isFinite(parsed) ? parsed : 120);
 }
 
 function readNum(input: HTMLInputElement): number {

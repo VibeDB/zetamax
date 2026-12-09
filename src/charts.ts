@@ -8,7 +8,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 export function renderScoreChart(host: HTMLElement, series: ScoreSeries[]): void {
   host.replaceChildren();
   if (series.length === 0) {
-    host.append(note('Finish a full session to see scores over time.'));
+    host.append(note('Finish a timed session to see scores over time.'));
     return;
   }
 

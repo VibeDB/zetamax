@@ -1,3 +1,4 @@
+import { formatClock } from './format';
 import { combinationLabel, isSettings, stableSettingsJson } from './settings';
 import type { QuestionRecord, SessionRecord } from './types';
 import { OP_LABEL } from './types';
@@ -92,7 +93,7 @@ export interface ScoreSeries {
 export function scoreSeries(sessions: SessionRecord[]): ScoreSeries[] {
   const groups = new Map<string, ScoreSeries>();
   const finished = sessions
-    .filter((session) => session.completed)
+    .filter((session) => session.completed && session.settings.durationSec !== null)
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date));
   for (const session of finished) {
@@ -135,6 +136,14 @@ export function slowestOperations(sessions: SessionRecord[]): OperationAverage[]
   return rows;
 }
 
+export function sessionScoreText(session: Pick<SessionRecord, 'score' | 'completed' | 'elapsedMs' | 'settings'>): string {
+  if (session.settings.durationSec === null) {
+    const elapsed = formatClock(session.elapsedMs);
+    return session.completed ? `${session.score} · ${elapsed}` : `${session.score} · ${elapsed} partial`;
+  }
+  return session.completed ? String(session.score) : `${session.score} partial`;
+}
+
 function parseSession(value: unknown): SessionRecord {
   if (!isRecord(value)) throw new Error('Invalid session.');
   if (typeof value.id !== 'string' || value.id.length === 0) throw new Error('Invalid session id.');
@@ -146,7 +155,7 @@ function parseSession(value: unknown): SessionRecord {
     throw new Error('Invalid session settings.');
   }
   if (!isWhole(value.score) || value.score < 0) throw new Error('Invalid score.');
-  if (!isWhole(value.durationSec) || value.durationSec <= 0) throw new Error('Invalid duration.');
+  if (!isStoredDuration(value.durationSec)) throw new Error('Invalid duration.');
   if (!isWhole(value.elapsedMs) || value.elapsedMs < 0) throw new Error('Invalid elapsed time.');
   if (typeof value.completed !== 'boolean') throw new Error('Invalid session.');
   if (!Array.isArray(value.questions)) throw new Error('Invalid questions.');
@@ -185,6 +194,10 @@ function parseQuestion(value: unknown): QuestionRecord {
     timeMs: value.timeMs,
     answer: value.answer,
   };
+}
+
+function isStoredDuration(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isInteger(value) && value > 0);
 }
 
 function isWhole(value: unknown): value is number {

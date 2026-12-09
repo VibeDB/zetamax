@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Zetamax</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231e3a5f'/%3E%3Ctext x='8' y='12' text-anchor='middle' font-size='11' fill='%23f4f3ef' font-family='Georgia'%3EZ%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <section id="screen-settings">
+      <div class="sheet">
+        <header class="sheet-head">
+          <div>
+            <h1>Zetamax</h1>
+            <p class="lede">Mental arithmetic</p>
+          </div>
+        </header>
+
+        <form id="settings-form" autocomplete="off" novalidate>
+          <fieldset>
+            <legend>Mode</legend>
+            <div class="choices">
+              <label class="check"><input type="radio" name="mode" value="standard" /> Standard</label>
+              <label class="check"><input type="radio" name="mode" value="chain" /> Chains</label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="preset">Preset</label>
+            <select id="preset"></select>
+          </div>
+
+          <div class="field">
+            <label for="duration">Duration (seconds)</label>
+            <input id="duration" type="number" min="5" max="1800" step="1" inputmode="numeric" />
+          </div>
+
+          <fieldset id="standard-fields">
+            <legend>Operations</legend>
+            <p class="note">
+              Subtraction ranges are the two positive parts, so the answer is never negative. Division ranges are the
+              two factors, so the answer is always a whole number.
+            </p>
+            <div class="op-row" data-op="add">
+              <label class="check"><input type="checkbox" data-field="enabled" /> Addition</label>
+              <div class="range">
+                <input type="number" data-field="leftMin" min="0" max="99999" aria-label="Addition left minimum" />
+                <span>to</span>
+                <input type="number" data-field="leftMax" min="0" max="99999" aria-label="Addition left maximum" />
+                <span class="op-symbol">+</span>
+                <input type="number" data-field="rightMin" min="0" max="99999" aria-label="Addition right minimum" />
+                <span>to</span>
+                <input type="number" data-field="rightMax" min="0" max="99999" aria-label="Addition right maximum" />
+              </div>
+            </div>
+            <div class="op-row" data-op="sub">
+              <label class="check"><input type="checkbox" data-field="enabled" /> Subtraction</label>
+              <div class="range">
+                <input type="number" data-field="leftMin" min="0" max="99999" aria-label="Subtraction left minimum" />
+                <span>to</span>
+                <input type="number" data-field="leftMax" min="0" max="99999" aria-label="Subtraction left maximum" />
+                <span class="op-symbol">−</span>
+                <input type="number" data-field="rightMin" min="0" max="99999" aria-label="Subtraction right minimum" />
+                <span>to</span>
+                <input type="number" data-field="rightMax" min="0" max="99999" aria-label="Subtraction right maximum" />
+              </div>
+            </div>
+            <div class="op-row" data-op="mul">
+              <label class="check"><input type="checkbox" data-field="enabled" /> Multiplication</label>
+              <div class="range">
+                <input type="number" data-field="leftMin" min="0" max="99999" aria-label="Multiplication left minimum" />
+                <span>to</span>
+                <input type="number" data-field="leftMax" min="0" max="99999" aria-label="Multiplication left maximum" />
+                <span class="op-symbol">×</span>
+                <input type="number" data-field="rightMin" min="0" max="99999" aria-label="Multiplication right minimum" />
+                <span>to</span>
+                <input type="number" data-field="rightMax" min="0" max="99999" aria-label="Multiplication right maximum" />
+              </div>
+            </div>
+            <div class="op-row" data-op="div">
+              <label class="check"><input type="checkbox" data-field="enabled" /> Division</label>
+              <div class="range">
+                <input type="number" data-field="leftMin" min="0" max="99999" aria-label="Division left minimum" />
+                <span>to</span>
+                <input type="number" data-field="leftMax" min="0" max="99999" aria-label="Division left maximum" />
+                <span class="op-symbol">÷</span>
+                <input type="number" data-field="rightMin" min="0" max="99999" aria-label="Division right minimum" />
+                <span>to</span>
+                <input type="number" data-field="rightMax" min="0" max="99999" aria-label="Division right maximum" />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset id="chain-fields">
+            <legend>Chains</legend>
+            <p class="note">
+              Each step comes out as a whole number. Parentheses, when on, change the order of operations.
+            </p>
+            <div class="chain-grid">
+              <div class="field">
+                <label for="op-count">Operations</label>
+                <input id="op-count" type="number" min="2" max="4" step="1" />
+              </div>
+              <div class="field">
+                <label for="operand-min">Smallest operand</label>
+                <input id="operand-min" type="number" min="0" max="99999" step="1" />
+              </div>
+              <div class="field">
+                <label for="operand-max">Largest operand</label>
+                <input id="operand-max" type="number" min="0" max="99999" step="1" />
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">Parentheses</span>
+              <div class="choices">
+                <label class="check"><input type="radio" name="parentheses" value="off" /> Off</label>
+                <label class="check"><input type="radio" name="parentheses" value="on" /> On</label>
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">Operators</span>
+              <div class="choices">
+                <label class="check"><input type="checkbox" data-operator="+" /> +</label>
+                <label class="check"><input type="checkbox" data-operator="-" /> −</label>
+                <label class="check"><input type="checkbox" data-operator="*" /> ×</label>
+                <label class="check"><input type="checkbox" data-operator="/" /> ÷</label>
+              </div>
+            </div>
+          </fieldset>
+
+          <p id="form-error" class="form-error" role="alert"></p>
+          <div class="actions">
+            <button id="start" type="submit">Start</button>
+            <button id="open-history" type="button" class="secondary">History</button>
+          </div>
+          <p class="hints"><kbd>Enter</kbd> start · <kbd>H</kbd> history</p>
+        </form>
+      </div>
+    </section>
+
+    <section id="screen-play" hidden>
+      <header class="topbar">
+        <p class="brand">Zetamax</p>
+        <p class="stat"><span class="label">Score</span> <span id="score">0</span></p>
+        <p class="stat" id="timer">2:00</p>
+      </header>
+      <div class="play-main">
+        <p id="problem" class="problem"></p>
+        <input
+          id="answer"
+          class="answer"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-label="Answer"
+        />
+      </div>
+      <p class="hints"><kbd>R</kbd> restart · <kbd>Esc</kbd> end</p>
+    </section>
+
+    <section id="screen-end" hidden>
+      <div class="end-card">
+        <p class="kicker">Score</p>
+        <p id="end-score" class="end-score">0</p>
+        <p id="end-detail" class="end-detail"></p>
+        <div class="actions">
+          <button id="again" type="button">Start again</button>
+          <button id="end-settings" type="button" class="secondary">Settings</button>
+          <button id="end-history" type="button" class="secondary">History</button>
+        </div>
+        <p class="hints"><kbd>Enter</kbd> or <kbd>R</kbd> again · <kbd>Esc</kbd> settings · <kbd>H</kbd> history</p>
+      </div>
+    </section>
+
+    <section id="screen-history" hidden>
+      <div class="sheet sheet-wide">
+        <header class="sheet-head">
+          <h1>History</h1>
+          <button id="history-back" type="button" class="secondary">Settings</button>
+        </header>
+        <h2>Score over time</h2>
+        <div id="score-chart" class="chart"></div>
+        <h2>Slowest operations</h2>
+        <p class="note">Average time to answer, across every saved session.</p>
+        <div id="bar-chart" class="chart"></div>
+        <div class="actions">
+          <button id="export-history" type="button">Export JSON</button>
+          <button id="import-history" type="button" class="secondary">Import JSON</button>
+          <input id="import-file" type="file" accept="application/json,.json" hidden />
+        </div>
+        <p id="history-message" class="message" role="status"></p>
+        <div id="session-list"></div>
+        <p class="hints"><kbd>Esc</kbd> settings</p>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,61 @@
+export type Operation = 'add' | 'sub' | 'mul' | 'div';
+
+export type Operator = '+' | '-' | '*' | '/';
+
+export interface RangePair {
+  leftMin: number;
+  leftMax: number;
+  rightMin: number;
+  rightMax: number;
+}
+
+export interface StandardConfig {
+  enabled: Record<Operation, boolean>;
+  ranges: Record<Operation, RangePair>;
+}
+
+export interface ChainConfig {
+  opCount: number;
+  min: number;
+  max: number;
+  parentheses: boolean;
+  operators: Record<Operator, boolean>;
+}
+
+export interface Settings {
+  mode: 'standard' | 'chain';
+  durationSec: number;
+  standard: StandardConfig;
+  chain: ChainConfig;
+}
+
+export interface QuestionRecord {
+  problem: string;
+  operation: Operation | 'chain';
+  timeMs: number;
+  answer: number;
+}
+
+export interface SessionRecord {
+  id: string;
+  date: string;
+  mode: 'standard' | 'chain';
+  settings: Settings;
+  score: number;
+  durationSec: number;
+  elapsedMs: number;
+  completed: boolean;
+  questions: QuestionRecord[];
+}
+
+export const OPERATIONS: Operation[] = ['add', 'sub', 'mul', 'div'];
+
+export const OPERATORS: Operator[] = ['+', '-', '*', '/'];
+
+export const OP_LABEL: Record<Operation | 'chain', string> = {
+  add: 'Addition',
+  sub: 'Subtraction',
+  mul: 'Multiplication',
+  div: 'Division',
+  chain: 'Chains',
+};

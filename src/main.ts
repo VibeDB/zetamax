@@ -1,0 +1,581 @@
+import { renderBarChart, renderScoreChart } from './charts';
+import { generateChain } from './chain';
+import { formatClock, formatDuration, formatSeconds, formatWhen } from './format';
+import {
+  loadHistory,
+  mergeHistory,
+  parseHistory,
+  saveHistory,
+  scoreSeries,
+  serializeHistory,
+  slowestOperations,
+} from './history';
+import { generateStandard } from './standard';
+import {
+  cloneSettings,
+  combinationLabel,
+  loadSettings,
+  matchingPreset,
+  PRESETS,
+  saveSettings,
+  settingsError,
+} from './settings';
+import type { QuestionRecord, SessionRecord, Settings } from './types';
+import { OPERATIONS, OPERATORS } from './types';
+import type { Operation, Operator } from './types';
+
+type ScreenName = 'settings' | 'play' | 'end' | 'history';
+
+interface LiveProblem {
+  prompt: string;
+  answer: number;
+  operation: QuestionRecord['operation'];
+  shownAt: number;
+}
+
+interface Live {
+  settings: Settings;
+  startedAt: number;
+  endsAt: number;
+  questions: QuestionRecord[];
+  current: LiveProblem;
+}
+
+const screens: Record<ScreenName, HTMLElement> = {
+  settings: must('screen-settings'),
+  play: must('screen-play'),
+  end: must('screen-end'),
+  history: must('screen-history'),
+};
+
+const form = must<HTMLFormElement>('settings-form');
+const presetSelect = must<HTMLSelectElement>('preset');
+const durationInput = must<HTMLInputElement>('duration');
+const opCountInput = must<HTMLInputElement>('op-count');
+const operandMinInput = must<HTMLInputElement>('operand-min');
+const operandMaxInput = must<HTMLInputElement>('operand-max');
+const standardFields = must('standard-fields');
+const chainFields = must('chain-fields');
+const formError = must('form-error');
+const startButton = must<HTMLButtonElement>('start');
+const openHistoryButton = must<HTMLButtonElement>('open-history');
+const problemEl = must('problem');
+const answerInput = must<HTMLInputElement>('answer');
+const scoreEl = must('score');
+const timerEl = must('timer');
+const endScore = must('end-score');
+const endDetail = must('end-detail');
+const againButton = must<HTMLButtonElement>('again');
+const endSettingsButton = must<HTMLButtonElement>('end-settings');
+const endHistoryButton = must<HTMLButtonElement>('end-history');
+const historyBackButton = must<HTMLButtonElement>('history-back');
+const exportButton = must<HTMLButtonElement>('export-history');
+const importButton = must<HTMLButtonElement>('import-history');
+const importFile = must<HTMLInputElement>('import-file');
+const historyMessage = must('history-message');
+const scoreChart = must('score-chart');
+const barChart = must('bar-chart');
+const sessionList = must('session-list');
+
+let settings = loadSettings(localStorage);
+let sessions = loadHistory(localStorage);
+let screen: ScreenName = 'settings';
+let live: Live | null = null;
+let timerId = 0;
+let filling = false;
+
+buildPresetOptions();
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  submitSettings();
+});
+form.addEventListener('input', onFormEdit);
+form.addEventListener('change', onFormEdit);
+openHistoryButton.addEventListener('click', () => show('history'));
+againButton.addEventListener('click', () => restart());
+endSettingsButton.addEventListener('click', () => show('settings'));
+endHistoryButton.addEventListener('click', () => show('history'));
+historyBackButton.addEventListener('click', () => show('settings'));
+exportButton.addEventListener('click', exportSessions);
+importButton.addEventListener('click', () => importFile.click());
+importFile.addEventListener('change', importSessions);
+answerInput.addEventListener('input', onAnswer);
+answerInput.addEventListener('blur', () => {
+  if (screen === 'play') requestAnimationFrame(() => answerInput.focus());
+});
+document.addEventListener('keydown', onKeyDown, true);
+
+show('settings');
+
+function onKeyDown(event: KeyboardEvent): void {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (screen === 'play') finish('escape');
+    else if (screen === 'end' || screen === 'history') show('settings');
+    return;
+  }
+
+  if (event.key === 'h' || event.key === 'H') {
+    if (screen === 'settings' || screen === 'end') {
+      event.preventDefault();
+      show('history');
+    }
+    return;
+  }
+
+  if ((event.key === 'r' || event.key === 'R') && !event.repeat) {
+    if (screen === 'play' || screen === 'end') {
+      event.preventDefault();
+      restart();
+    }
+    return;
+  }
+
+  if (event.key === 'Enter' && !event.repeat && screen === 'settings') {
+    const target = event.target;
+    if (target instanceof HTMLButtonElement && target !== startButton) return;
+    event.preventDefault();
+    submitSettings();
+    return;
+  }
+
+  if (event.key === 'Enter' && !event.repeat && screen === 'end') {
+    if (event.target instanceof HTMLButtonElement && event.target !== againButton) return;
+    event.preventDefault();
+    restart();
+  }
+}
+
+function submitSettings(): void {
+  settings = readForm();
+  const error = settingsError(settings);
+  if (error) {
+    formError.textContent = error;
+    return;
+  }
+  saveSettings(localStorage, settings);
+  try {
+    begin(settings);
+  } catch {
+    formError.textContent = 'These settings cannot make a fair problem. Widen the ranges or enable another operation.';
+    show('settings');
+  }
+}
+
+function begin(current: Settings): void {
+  const snapshot = cloneSettings(current);
+  const first = makeProblem(snapshot);
+  const now = performance.now();
+  stopTimer();
+  live = {
+    settings: snapshot,
+    startedAt: now,
+    endsAt: now + snapshot.durationSec * 1000,
+    questions: [],
+    current: {
+      prompt: first.prompt,
+      answer: first.answer,
+      operation: first.operation,
+      shownAt: now,
+    },
+  };
+  show('play');
+  renderLive();
+  timerId = window.setInterval(tick, 100);
+  tick();
+}
+
+function restart(): void {
+  if (screen === 'play' && live && live.questions.length > 0) {
+    archive(live, false);
+  }
+  stopTimer();
+  live = null;
+  const error = settingsError(settings);
+  if (error) {
+    formError.textContent = error;
+    show('settings');
+    return;
+  }
+  try {
+    begin(settings);
+  } catch {
+    formError.textContent = 'These settings cannot make a fair problem. Widen the ranges or enable another operation.';
+    show('settings');
+  }
+}
+
+function finish(reason: 'time' | 'escape'): void {
+  if (!live) return;
+  const session = live;
+  live = null;
+  stopTimer();
+  const completed = reason === 'time';
+  if (!completed && session.questions.length === 0) {
+    show('settings');
+    return;
+  }
+  const saved = archive(session, completed);
+  renderEnd(saved);
+  show('end');
+}
+
+function advance(): void {
+  if (!live) return;
+  try {
+    const next = makeProblem(live.settings);
+    live.current = {
+      prompt: next.prompt,
+      answer: next.answer,
+      operation: next.operation,
+      shownAt: performance.now(),
+    };
+    renderLive();
+  } catch {
+    finish('escape');
+  }
+}
+
+function tick(): void {
+  if (!live) return;
+  const left = live.endsAt - performance.now();
+  timerEl.textContent = formatClock(left);
+  if (left <= 0) finish('time');
+}
+
+function onAnswer(): void {
+  if (!live) return;
+  const clean = sanitize(answerInput.value);
+  if (clean !== answerInput.value) answerInput.value = clean;
+  if (clean.length === 0 || Number(clean) !== live.current.answer) return;
+  live.questions.push({
+    problem: live.current.prompt,
+    operation: live.current.operation,
+    timeMs: Math.max(0, Math.round(performance.now() - live.current.shownAt)),
+    answer: live.current.answer,
+  });
+  scoreEl.textContent = String(live.questions.length);
+  if (performance.now() >= live.endsAt) {
+    finish('time');
+    return;
+  }
+  advance();
+}
+
+function renderLive(): void {
+  if (!live) return;
+  problemEl.textContent = live.current.prompt;
+  answerInput.value = '';
+  scoreEl.textContent = String(live.questions.length);
+  timerEl.textContent = formatClock(live.endsAt - performance.now());
+  answerInput.focus();
+}
+
+function renderEnd(session: SessionRecord): void {
+  endScore.textContent = String(session.score);
+  if (session.score === 0) {
+    endDetail.textContent = session.completed ? `None answered in ${formatDuration(session.durationSec)}.` : 'Stopped early.';
+    return;
+  }
+  const mean = session.questions.reduce((sum, question) => sum + question.timeMs, 0) / session.score;
+  const timing = session.completed ? `in ${formatDuration(session.durationSec)}` : 'stopped early';
+  endDetail.textContent = `${timing} · ${formatSeconds(mean)} average`;
+}
+
+function archive(session: Live, completed: boolean): SessionRecord {
+  const record: SessionRecord = {
+    id: crypto.randomUUID(),
+    date: new Date().toISOString(),
+    mode: session.settings.mode,
+    settings: session.settings,
+    score: session.questions.length,
+    durationSec: session.settings.durationSec,
+    elapsedMs: Math.max(0, Math.round(performance.now() - session.startedAt)),
+    completed,
+    questions: session.questions.map((question) => ({ ...question })),
+  };
+  sessions = [...sessions, record];
+  try {
+    saveHistory(localStorage, sessions);
+  } catch {
+    // The run stays available until the page is closed.
+  }
+  return record;
+}
+
+function makeProblem(current: Settings): { prompt: string; answer: number; operation: QuestionRecord['operation'] } {
+  if (current.mode === 'chain') return generateChain(current.chain, Math.random);
+  return generateStandard(current.standard, Math.random);
+}
+
+function show(next: ScreenName): void {
+  screen = next;
+  for (const name of Object.keys(screens) as ScreenName[]) {
+    screens[name].hidden = name !== next;
+  }
+  if (next === 'settings') {
+    fillForm(settings);
+    startButton.focus();
+  } else if (next === 'play') {
+    answerInput.focus();
+  } else if (next === 'end') {
+    againButton.focus();
+  } else {
+    historyMessage.textContent = '';
+    renderHistory();
+    historyBackButton.focus();
+  }
+}
+
+function renderHistory(): void {
+  renderScoreChart(scoreChart, scoreSeries(sessions));
+  renderBarChart(barChart, slowestOperations(sessions));
+  sessionList.replaceChildren();
+  if (sessions.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'note';
+    empty.textContent = 'No sessions yet.';
+    sessionList.append(empty);
+    return;
+  }
+
+  const table = document.createElement('table');
+  table.className = 'sessions';
+  const head = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  for (const label of ['When', 'Setup', 'Score', 'Average']) {
+    const cell = document.createElement('th');
+    cell.textContent = label;
+    headRow.append(cell);
+  }
+  head.append(headRow);
+  const body = document.createElement('tbody');
+  const ordered = [...sessions].sort((a, b) => b.date.localeCompare(a.date));
+  for (const session of ordered) {
+    const row = document.createElement('tr');
+    row.append(
+      cell(formatWhen(session.date)),
+      setupCell(session),
+      cell(session.completed ? String(session.score) : `${session.score} partial`),
+      cell(averageText(session)),
+    );
+    body.append(row);
+  }
+  table.append(head, body);
+  sessionList.append(table);
+}
+
+function setupCell(session: SessionRecord): HTMLTableCellElement {
+  const cellEl = document.createElement('td');
+  const label = document.createElement('div');
+  label.className = 'setup';
+  label.textContent = combinationLabel(session.settings);
+  cellEl.append(label);
+  if (session.questions.length === 0) return cellEl;
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = `${session.questions.length} problem${session.questions.length === 1 ? '' : 's'}`;
+  const list = document.createElement('ol');
+  list.className = 'questions';
+  for (const question of session.questions) {
+    const item = document.createElement('li');
+    const text = document.createElement('span');
+    text.textContent = question.problem;
+    const time = document.createElement('span');
+    time.className = 'q-time';
+    time.textContent = formatSeconds(question.timeMs);
+    item.append(text, time);
+    list.append(item);
+  }
+  details.append(summary, list);
+  cellEl.append(details);
+  return cellEl;
+}
+
+function cell(text: string): HTMLTableCellElement {
+  const node = document.createElement('td');
+  node.textContent = text;
+  return node;
+}
+
+function averageText(session: SessionRecord): string {
+  if (session.questions.length === 0) return '—';
+  const mean = session.questions.reduce((sum, question) => sum + question.timeMs, 0) / session.questions.length;
+  return formatSeconds(mean);
+}
+
+function exportSessions(): void {
+  const blob = new Blob([serializeHistory(sessions)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `zetamax-history-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function importSessions(): void {
+  const file = importFile.files?.[0];
+  importFile.value = '';
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const incoming = parseHistory(String(reader.result ?? ''));
+      const merged = mergeHistory(sessions, incoming);
+      const added = merged.length - sessions.length;
+      sessions = merged;
+      saveHistory(localStorage, sessions);
+      renderHistory();
+      historyMessage.textContent =
+        added === 0 ? 'No new sessions. Those were already saved.' : `Added ${added} session${added === 1 ? '' : 's'}.`;
+    } catch {
+      historyMessage.textContent = 'That file is not a Zetamax history export.';
+    }
+  };
+  reader.readAsText(file);
+}
+
+function onFormEdit(event: Event): void {
+  if (filling) return;
+  const target = event.target;
+  if (target === presetSelect) {
+    if (presetSelect.value === 'custom') return;
+    const preset = PRESETS.find((item) => item.id === presetSelect.value);
+    if (!preset) return;
+    settings = cloneSettings(preset.settings);
+    fillForm(settings);
+    saveSettings(localStorage, settings);
+    formError.textContent = '';
+    return;
+  }
+  settings = readForm();
+  presetSelect.value = matchingPreset(settings)?.id ?? 'custom';
+  updateModeVisibility();
+  formError.textContent = '';
+  if (!settingsError(settings)) saveSettings(localStorage, settings);
+}
+
+function buildPresetOptions(): void {
+  const custom = document.createElement('option');
+  custom.value = 'custom';
+  custom.textContent = 'Custom';
+  presetSelect.append(custom);
+  for (const preset of PRESETS) {
+    const option = document.createElement('option');
+    option.value = preset.id;
+    option.textContent = preset.name;
+    presetSelect.append(option);
+  }
+}
+
+function fillForm(value: Settings): void {
+  filling = true;
+  durationInput.value = String(value.durationSec);
+  for (const operation of OPERATIONS) {
+    const row = opRow(operation);
+    field(row, 'enabled').checked = value.standard.enabled[operation];
+    const range = value.standard.ranges[operation];
+    field(row, 'leftMin').value = String(range.leftMin);
+    field(row, 'leftMax').value = String(range.leftMax);
+    field(row, 'rightMin').value = String(range.rightMin);
+    field(row, 'rightMax').value = String(range.rightMax);
+  }
+  opCountInput.value = String(value.chain.opCount);
+  operandMinInput.value = String(value.chain.min);
+  operandMaxInput.value = String(value.chain.max);
+  for (const operator of OPERATORS) {
+    operatorBox(operator).checked = value.chain.operators[operator];
+  }
+  radio('mode', value.mode);
+  radio('parentheses', value.chain.parentheses ? 'on' : 'off');
+  presetSelect.value = matchingPreset(value)?.id ?? 'custom';
+  updateModeVisibility();
+  filling = false;
+}
+
+function readForm(): Settings {
+  const enabled = {} as Settings['standard']['enabled'];
+  const ranges = {} as Settings['standard']['ranges'];
+  for (const operation of OPERATIONS) {
+    const row = opRow(operation);
+    enabled[operation] = field(row, 'enabled').checked;
+    ranges[operation] = {
+      leftMin: readNum(field(row, 'leftMin')),
+      leftMax: readNum(field(row, 'leftMax')),
+      rightMin: readNum(field(row, 'rightMin')),
+      rightMax: readNum(field(row, 'rightMax')),
+    };
+  }
+  const operators = {} as Settings['chain']['operators'];
+  for (const operator of OPERATORS) operators[operator] = operatorBox(operator).checked;
+  const modeInput = document.querySelector<HTMLInputElement>('input[name="mode"]:checked');
+  const parenInput = document.querySelector<HTMLInputElement>('input[name="parentheses"]:checked');
+  const mode = modeInput?.value === 'chain' ? 'chain' : 'standard';
+  return {
+    mode,
+    durationSec: readNum(durationInput),
+    standard: { enabled, ranges },
+    chain: {
+      opCount: readNum(opCountInput),
+      min: readNum(operandMinInput),
+      max: readNum(operandMaxInput),
+      parentheses: parenInput?.value === 'on',
+      operators,
+    },
+  };
+}
+
+function updateModeVisibility(): void {
+  const chain = document.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value === 'chain';
+  standardFields.hidden = chain;
+  chainFields.hidden = !chain;
+}
+
+function opRow(operation: Operation): HTMLElement {
+  const row = document.querySelector<HTMLElement>(`[data-op="${operation}"]`);
+  if (!row) throw new Error(`Missing operation row ${operation}`);
+  return row;
+}
+
+function field(row: ParentNode, name: string): HTMLInputElement {
+  const input = row.querySelector<HTMLInputElement>(`[data-field="${name}"]`);
+  if (!input) throw new Error(`Missing field ${name}`);
+  return input;
+}
+
+function operatorBox(operator: Operator): HTMLInputElement {
+  for (const input of document.querySelectorAll<HTMLInputElement>('[data-operator]')) {
+    if (input.dataset.operator === operator) return input;
+  }
+  throw new Error(`Missing operator ${operator}`);
+}
+
+function radio(name: string, value: string): void {
+  const input = document.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`);
+  if (input) input.checked = true;
+}
+
+function readNum(input: HTMLInputElement): number {
+  if (input.value.trim() === '') return Number.NaN;
+  return Math.round(Number(input.value));
+}
+
+function sanitize(raw: string): string {
+  return raw.replace(/\D/g, '').slice(0, 12).replace(/^0+(?=\d)/, '');
+}
+
+function stopTimer(): void {
+  window.clearInterval(timerId);
+  timerId = 0;
+}
+
+function must<T extends HTMLElement>(id: string): T {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing #${id}`);
+  return node as T;
+}

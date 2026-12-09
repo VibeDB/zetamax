@@ -10,6 +10,7 @@ import {
   serializeHistory,
   slowestOperations,
 } from './history';
+import { drillRecap } from './recap';
 import { generateStandard } from './standard';
 import {
   cloneSettings,
@@ -65,6 +66,8 @@ const scoreEl = must('score');
 const timerEl = must('timer');
 const endScore = must('end-score');
 const endDetail = must('end-detail');
+const endOps = must('end-ops');
+const endSlow = must('end-slow');
 const againButton = must<HTMLButtonElement>('again');
 const endSettingsButton = must<HTMLButtonElement>('end-settings');
 const endHistoryButton = must<HTMLButtonElement>('end-history');
@@ -274,14 +277,42 @@ function renderLive(): void {
 }
 
 function renderEnd(session: SessionRecord): void {
-  endScore.textContent = String(session.score);
-  if (session.score === 0) {
-    endDetail.textContent = session.completed ? `None answered in ${formatDuration(session.durationSec)}.` : 'Stopped early.';
+  const recap = drillRecap(session.questions);
+  endScore.textContent = String(recap.score);
+  endOps.replaceChildren();
+  endSlow.replaceChildren();
+  if (recap.score === 0) {
+    endDetail.textContent = session.completed
+      ? `None answered in ${formatDuration(session.durationSec)}.`
+      : 'Stopped early.';
     return;
   }
-  const mean = session.questions.reduce((sum, question) => sum + question.timeMs, 0) / session.score;
-  const timing = session.completed ? `in ${formatDuration(session.durationSec)}` : 'stopped early';
-  endDetail.textContent = `${timing} · ${formatSeconds(mean)} average`;
+  const timing = session.completed
+    ? `in ${formatDuration(session.durationSec)}`
+    : `stopped at ${formatClock(session.elapsedMs)} of ${formatDuration(session.durationSec)}`;
+  endDetail.textContent = `${timing} · ${formatSeconds(recap.averageMs)} average`;
+  for (const operation of recap.operations) {
+    const item = document.createElement('span');
+    item.textContent = `${operation.mark} ${operation.count} · ${formatSeconds(operation.avgMs)}`;
+    endOps.append(item);
+  }
+  const heading = document.createElement('p');
+  heading.className = 'kicker';
+  heading.textContent = 'Slowest';
+  const list = document.createElement('ol');
+  for (const item of recap.slowest) {
+    const row = document.createElement('li');
+    const problem = document.createElement('span');
+    problem.textContent = item.problem;
+    const answer = document.createElement('span');
+    answer.textContent = String(item.answer);
+    const time = document.createElement('span');
+    time.className = 'q-time';
+    time.textContent = formatSeconds(item.timeMs);
+    row.append(problem, answer, time);
+    list.append(row);
+  }
+  endSlow.append(heading, list);
 }
 
 function archive(session: Live, completed: boolean): SessionRecord {

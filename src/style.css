@@ -282,18 +282,35 @@ kbd {
   font-size: 4.5rem;
 }
 
+.answer-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+}
+
 .answer {
   font: inherit;
   color: inherit;
   width: 1ch;
   min-width: 0;
-  padding: 0 0 0.05em;
+  padding: 0 0.2ch 0.05em 0;
   border: 0;
   border-bottom: 0.045em solid var(--ink);
   border-radius: 0;
   background: transparent;
   line-height: 1;
   text-align: left;
+  caret-color: transparent;
+}
+
+.caret {
+  position: absolute;
+  left: 0;
+  bottom: 0.12em;
+  width: 2px;
+  height: 0.78em;
+  background: var(--accent);
+  pointer-events: none;
 }
 
 input.answer:focus,

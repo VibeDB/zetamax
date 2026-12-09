@@ -161,16 +161,19 @@
         <div class="equation" id="equation">
           <span id="problem"></span>
           <span aria-hidden="true">=</span>
-          <input
-            id="answer"
-            class="answer"
-            type="text"
-            inputmode="numeric"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            aria-label="Answer"
-          />
+          <span class="answer-slot">
+            <input
+              id="answer"
+              class="answer"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              aria-label="Answer"
+            />
+            <span id="answer-caret" class="caret" aria-hidden="true"></span>
+          </span>
         </div>
       </div>
       <p class="hints"><kbd>R</kbd> restart · <kbd>Esc</kbd> end</p>

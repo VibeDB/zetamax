@@ -60,6 +60,8 @@ const chainFields = must('chain-fields');
 const formError = must('form-error');
 const startButton = must<HTMLButtonElement>('start');
 const openHistoryButton = must<HTMLButtonElement>('open-history');
+const playMain = must('play-main');
+const equation = must('equation');
 const problemEl = must('problem');
 const answerInput = must<HTMLInputElement>('answer');
 const scoreEl = must('score');
@@ -105,6 +107,9 @@ importFile.addEventListener('change', importSessions);
 answerInput.addEventListener('input', onAnswer);
 answerInput.addEventListener('blur', () => {
   if (screen === 'play') requestAnimationFrame(() => answerInput.focus());
+});
+window.addEventListener('resize', () => {
+  if (screen === 'play') fitEquation();
 });
 document.addEventListener('keydown', onKeyDown, true);
 
@@ -271,9 +276,23 @@ function renderLive(): void {
   if (!live) return;
   problemEl.textContent = live.current.prompt;
   answerInput.value = '';
+  answerInput.style.width = `${String(live.current.answer).length}ch`;
   scoreEl.textContent = String(live.questions.length);
   timerEl.textContent = formatClock(live.endsAt - performance.now());
+  fitEquation();
   answerInput.focus();
+}
+
+function fitEquation(): void {
+  const style = getComputedStyle(playMain);
+  const available = playMain.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  if (available <= 0) return;
+  let px = 72;
+  equation.style.fontSize = `${px}px`;
+  while (px > 18 && equation.scrollWidth > available) {
+    px -= 2;
+    equation.style.fontSize = `${px}px`;
+  }
 }
 
 function renderEnd(session: SessionRecord): void {

@@ -1,0 +1,223 @@
+import { formatSeconds } from './format';
+import type { OperationAverage, ScoreSeries } from './history';
+
+const COLORS = ['#1e3a5f', '#8c4a32', '#2f6f5e', '#6b4c7a', '#8a6a2f', '#3f5f8a'];
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+export function renderScoreChart(host: HTMLElement, series: ScoreSeries[]): void {
+  host.replaceChildren();
+  if (series.length === 0) {
+    host.append(note('Finish a full session to see scores over time.'));
+    return;
+  }
+
+  const ranked = [...series].sort((a, b) => lastTime(b) - lastTime(a));
+  const shown = ranked.slice(0, 6);
+  const width = 720;
+  const height = 280;
+  const pad = { left: 46, right: 16, top: 16, bottom: 36 };
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+  const scores = shown.flatMap((item) => item.points.map((point) => point.score));
+  const times = shown.flatMap((item) => item.points.map((point) => point.t));
+  const { max, step } = axisMax(Math.max(...scores, 0));
+  const minT = Math.min(...times);
+  const maxT = Math.max(...times);
+  const withTime = maxT - minT < 36 * 60 * 60 * 1000;
+
+  const svg = svgEl('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-label': 'Scores over time for each setup',
+  });
+
+  for (let value = 0; value <= max + step / 10; value += step) {
+    const y = pad.top + innerH - (value / max) * innerH;
+    svg.append(
+      svgEl('line', {
+        x1: String(pad.left),
+        y1: String(y),
+        x2: String(width - pad.right),
+        y2: String(y),
+        stroke: '#e0dbd3',
+      }),
+    );
+    const label = svgEl('text', {
+      x: String(pad.left - 8),
+      y: String(y + 4),
+      'text-anchor': 'end',
+      fill: '#6d675f',
+      'font-size': '12',
+    });
+    label.textContent = String(Math.round(value));
+    svg.append(label);
+  }
+
+  shown.forEach((item, index) => {
+    const color = COLORS[index % COLORS.length] ?? COLORS[0]!;
+    const coords = item.points.map((point, pointIndex) => {
+      const x = pad.left + xAt(point.t, pointIndex, item.points.length, minT, maxT, innerW);
+      const y = pad.top + innerH - (point.score / max) * innerH;
+      return { x, y };
+    });
+    if (coords.length > 1) {
+      svg.append(
+        svgEl('polyline', {
+          fill: 'none',
+          stroke: color,
+          'stroke-width': '1.75',
+          points: coords.map((coord) => `${coord.x},${coord.y}`).join(' '),
+        }),
+      );
+    }
+    for (const coord of coords) {
+      svg.append(
+        svgEl('circle', {
+          cx: String(coord.x),
+          cy: String(coord.y),
+          r: '3.5',
+          fill: color,
+        }),
+      );
+    }
+  });
+
+  const first = svgEl('text', {
+    x: String(pad.left),
+    y: String(height - 10),
+    fill: '#6d675f',
+    'font-size': '12',
+  });
+  first.textContent = stamp(minT, withTime);
+  const last = svgEl('text', {
+    x: String(width - pad.right),
+    y: String(height - 10),
+    'text-anchor': 'end',
+    fill: '#6d675f',
+    'font-size': '12',
+  });
+  last.textContent = minT === maxT ? '' : stamp(maxT, withTime);
+  svg.append(first, last);
+
+  const legend = document.createElement('div');
+  legend.className = 'legend';
+  shown.forEach((item, index) => {
+    const row = document.createElement('span');
+    const swatch = document.createElement('i');
+    swatch.className = 'swatch';
+    swatch.style.background = COLORS[index % COLORS.length] ?? COLORS[0]!;
+    row.append(swatch, document.createTextNode(item.label));
+    legend.append(row);
+  });
+
+  host.append(svg, legend);
+  if (ranked.length > shown.length) {
+    host.append(note(`Showing the ${shown.length} most recent setups.`));
+  }
+}
+
+export function renderBarChart(host: HTMLElement, rows: OperationAverage[]): void {
+  host.replaceChildren();
+  if (rows.length === 0) {
+    host.append(note('Answer a few problems to see which operations take longest.'));
+    return;
+  }
+
+  const width = 720;
+  const rowH = 40;
+  const height = rows.length * rowH + 8;
+  const labelW = 132;
+  const valueW = 120;
+  const gap = 12;
+  const max = Math.max(...rows.map((row) => row.avgMs), 1);
+  const barW = width - labelW - valueW - gap;
+
+  const svg = svgEl('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-label': 'Average answer time by operation, slowest first',
+  });
+
+  rows.forEach((row, index) => {
+    const y = 8 + index * rowH;
+    const mid = y + 14;
+    const label = svgEl('text', {
+      x: '0',
+      y: String(mid),
+      fill: '#1c1b19',
+      'font-size': '14',
+    });
+    label.textContent = row.label;
+    const track = svgEl('rect', {
+      x: String(labelW),
+      y: String(y + 4),
+      width: String(barW),
+      height: '16',
+      rx: '2',
+      fill: '#e7e2da',
+    });
+    const widthPx = Math.max(2, (row.avgMs / max) * barW);
+    const bar = svgEl('rect', {
+      x: String(labelW),
+      y: String(y + 4),
+      width: String(widthPx),
+      height: '16',
+      rx: '2',
+      fill: '#1e3a5f',
+    });
+    const value = svgEl('text', {
+      x: String(labelW + barW + gap),
+      y: String(mid),
+      fill: '#6d675f',
+      'font-size': '13',
+    });
+    value.textContent = `${formatSeconds(row.avgMs)} · ${row.count}`;
+    svg.append(label, track, bar, value);
+  });
+
+  host.append(svg);
+}
+
+function axisMax(maxScore: number): { max: number; step: number } {
+  if (maxScore <= 5) return { max: Math.max(maxScore, 1), step: 1 };
+  const rough = maxScore / 4;
+  const pow = 10 ** Math.floor(Math.log10(rough));
+  const fraction = rough / pow;
+  const nice = fraction >= 5 ? 5 : fraction >= 2 ? 2 : 1;
+  const step = nice * pow;
+  return { max: Math.ceil(maxScore / step) * step, step };
+}
+
+function xAt(t: number, index: number, count: number, minT: number, maxT: number, width: number): number {
+  if (maxT === minT) {
+    if (count <= 1) return width / 2;
+    return (index / (count - 1)) * width;
+  }
+  return ((t - minT) / (maxT - minT)) * width;
+}
+
+function lastTime(series: ScoreSeries): number {
+  return series.points[series.points.length - 1]?.t ?? 0;
+}
+
+function stamp(t: number, withTime: boolean): string {
+  const date = new Date(t);
+  if (withTime) {
+    return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function note(text: string): HTMLParagraphElement {
+  const paragraph = document.createElement('p');
+  paragraph.className = 'note';
+  paragraph.textContent = text;
+  return paragraph;
+}
+
+function svgEl<K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string>): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG, name);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  return node;
+}

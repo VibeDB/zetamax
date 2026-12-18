@@ -10,9 +10,6 @@ export const VOICE_SETTLE_MS = 150;
 /** Green stays this long after a correct spoken number is fully typed, then the drill advances. */
 export const VOICE_CORRECT_MS = 1000;
 
-/** A partial that can still grow must sit still this long before it is typed. */
-export const VOICE_PARTIAL_MS = 300;
-
 /** Background on the answer field. Keyboard answers stay plain. */
 export type AnswerTone = 'none' | 'correct' | 'wrong';
 
@@ -157,58 +154,35 @@ export class SpokenDigits {
 }
 
 /**
- * Keeps a partial that can still grow off the answer field until it settles,
- * a final result arrives, or the phrase becomes a finished number.
- * Repeated copies of the same partial do not restart the wait.
+ * Keeps a partial that can still grow off the answer field until a final
+ * result arrives or the phrase becomes a finished number. Vosk often shows
+ * only "quatre" until the utterance ends, then "quatre-vingts".
  */
 export class PartialSpeech {
-  private timer: number | null = null;
-  private generation = 0;
   private heldText = '';
   private released = '';
 
   constructor(
     private readonly offer: (value: number) => void,
-    private readonly schedule: (fn: () => void, ms: number) => number,
-    private readonly cancelTimer: (id: number) => void,
     private readonly onDefer: () => void = () => undefined,
   ) {}
 
   submit(value: number, text: string, phase: 'partial' | 'final'): void {
     if (phase === 'final' || !frenchNumberCanGrow(text)) {
-      this.clearTimer();
       this.heldText = '';
       this.released = text;
       this.offer(value);
       return;
     }
-    if (text === this.released || (text === this.heldText && this.timer !== null)) return;
-    this.clearTimer();
+    if (text === this.released || text === this.heldText) return;
     this.heldText = text;
     this.released = '';
     this.onDefer();
-    const generation = this.generation;
-    this.timer = this.schedule(() => {
-      if (generation !== this.generation) return;
-      this.timer = null;
-      if (this.heldText !== text) return;
-      this.heldText = '';
-      this.released = text;
-      this.offer(value);
-    }, VOICE_PARTIAL_MS);
   }
 
   cancel(): void {
-    this.generation += 1;
-    this.clearTimer();
     this.heldText = '';
     this.released = '';
-  }
-
-  private clearTimer(): void {
-    if (this.timer === null) return;
-    this.cancelTimer(this.timer);
-    this.timer = null;
   }
 }
 

@@ -23,7 +23,7 @@ Each finished run is saved locally: date, mode, settings, score, and the time ta
 
 ## Voice
 
-The setup screen can turn on French voice answers. The choice is stored in this browser. The speech model is not downloaded, and the microphone is not requested, until voice is turned on or a drill starts with voice already on. Recognition uses Vosk in WebAssembly. Partial results advance the drill as soon as the spoken number matches. Typing keeps working at the same time. Ending a drill, pressing Esc, or turning voice off releases the microphone.
+The setup screen can turn on French voice answers. The choice is stored in this browser. The speech model is not downloaded, and the microphone is not requested, until voice is turned on or a drill starts with voice already on. Recognition uses Vosk in WebAssembly. A spoken number is typed into the answer one digit at a time, then checked after a short pause. A longer number in the same breath replaces a prefix before that pause ends. Typing keeps working at the same time. Ending a drill, pressing Esc, or turning voice off releases the microphone and drops any pending voice answer.
 
 The model is the Apache-2.0 `vosk-model-small-fr-0.22` zip. The host that publishes it does not send CORS headers, so the Pages build downloads it into `dist/` and the site serves it from its own origin. It is not stored in git. After the first download the browser keeps a copy, and Vosk keeps the unpacked model in IndexedDB, so later drills can load it offline.
 

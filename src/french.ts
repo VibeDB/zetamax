@@ -136,6 +136,8 @@ export interface SpeechStep {
   matched: boolean;
   /** Normalized text the recognizer has produced for this utterance. */
   heard: string;
+  /** Number this result names, or null when it should not be typed. */
+  value: number | null;
 }
 
 export function emptySpeechCursor(): SpeechCursor {
@@ -188,7 +190,7 @@ export function stepSpeech(
   phase: 'partial' | 'final',
   now: number,
 ): SpeechStep {
-  if (isBlank(raw)) return { cursor: emptySpeechCursor(), matched: false, heard: '' };
+  if (isBlank(raw)) return { cursor: emptySpeechCursor(), matched: false, heard: '', value: null };
   const heard = canonicalTranscript(raw);
 
   if (
@@ -197,26 +199,28 @@ export function stepSpeech(
     heard === cursor.suppressText &&
     now < cursor.suppressUntil
   ) {
-    return { cursor, matched: false, heard };
+    return { cursor, matched: false, heard, value: null };
   }
 
   if (cursor.taken && (heard === cursor.taken || heard.startsWith(`${cursor.taken} `))) {
     const suffix = heard.slice(cursor.taken.length).trim();
-    const matched = suffix.length > 0 && parseFrenchNumber(suffix) === target;
-    if (phase === 'final') return finish(heard, matched, now);
-    if (matched) return { cursor: { taken: heard, suppressText: '', suppressUntil: 0 }, matched: true, heard };
-    return { cursor, matched: false, heard };
+    const value = suffix.length > 0 ? parseFrenchNumber(suffix) : null;
+    const matched = value === target;
+    if (phase === 'final') return finish(heard, matched, now, value);
+    if (matched) return { cursor: { taken: heard, suppressText: '', suppressUntil: 0 }, matched: true, heard, value };
+    return { cursor, matched: false, heard, value };
   }
 
   if (cursor.taken) {
-    if (phase === 'final') return finish(heard, false, now);
-    return { cursor, matched: false, heard };
+    if (phase === 'final') return finish(heard, false, now, null);
+    return { cursor, matched: false, heard, value: null };
   }
 
-  const matched = parseFrenchNumber(heard) === target;
-  if (phase === 'final') return finish(heard, matched, now);
-  if (matched) return { cursor: { taken: heard, suppressText: '', suppressUntil: 0 }, matched: true, heard };
-  return { cursor: emptySpeechCursor(), matched: false, heard };
+  const value = parseFrenchNumber(heard);
+  const matched = value === target;
+  if (phase === 'final') return finish(heard, matched, now, value);
+  if (matched) return { cursor: { taken: heard, suppressText: '', suppressUntil: 0 }, matched: true, heard, value };
+  return { cursor: emptySpeechCursor(), matched: false, heard, value };
 }
 
 /** The keyboard answered, so the current hypothesis must not answer the next question. */
@@ -226,11 +230,12 @@ export function sealSpeech(cursor: SpeechCursor, raw: string, now: number): Spee
   return { taken: heard, suppressText: heard, suppressUntil: now + SPEECH_REPEAT_MS };
 }
 
-function finish(heard: string, matched: boolean, now: number): SpeechStep {
+function finish(heard: string, matched: boolean, now: number, value: number | null): SpeechStep {
   return {
     cursor: { taken: '', suppressText: heard, suppressUntil: now + SPEECH_REPEAT_MS },
     matched,
     heard,
+    value,
   };
 }
 

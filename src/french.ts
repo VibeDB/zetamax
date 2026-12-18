@@ -150,7 +150,8 @@ export function canonicalTranscript(raw: string): string {
 
 /**
  * Words that can still be the start of a longer number in the same breath.
- * A one-word answer such as "sept" or "quinze" is not in this set.
+ * A teen such as "quinze" is not in this set. A bare unit is handled below,
+ * because "trois" can become "trois cent" while "quarante deux" is finished.
  */
 const GROWABLE_LAST = new Set([
   'quatre',
@@ -180,8 +181,9 @@ export function frenchNumberCanGrow(raw: string): boolean {
   const last = tokens[tokens.length - 1];
   if (!last || parseFrenchNumber(tokens.join(' ')) === null) return false;
   if (GROWABLE_LAST.has(last)) return true;
+  if (SIMPLE_UNITS[last] === undefined) return false;
   const before = tokens[tokens.length - 2];
-  return SIMPLE_UNITS[last] !== undefined && (before === 'mille' || before === 'mil');
+  return tokens.length === 1 || before === 'mille' || before === 'mil';
 }
 
 export function parseFrenchNumber(raw: string): number | null {
@@ -240,7 +242,12 @@ export function stepSpeech(
 
   if (cursor.taken && (heard === cursor.taken || heard.startsWith(`${cursor.taken} `))) {
     const suffix = heard.slice(cursor.taken.length).trim();
-    const value = suffix.length > 0 ? parseFrenchNumber(suffix) : null;
+    const whole = suffix.length > 0 ? parseFrenchNumber(heard) : null;
+    // A new number can start with the previous answer, as in "trois" then
+    // "trois cent quatre-vingt-dix-neuf". Prefer that full parse. Slice only
+    // when the leftover words make the whole transcript unreadable, as in
+    // "quarante deux sept" after "quarante deux".
+    const value = whole ?? (suffix.length > 0 ? parseFrenchNumber(suffix) : null);
     const matched = value === target;
     if (phase === 'final') return finish(heard, matched, now, value);
     if (matched) return { cursor: { taken: heard, suppressText: '', suppressUntil: 0 }, matched: true, heard, value };

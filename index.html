@@ -141,6 +141,15 @@
             </div>
           </fieldset>
 
+          <div class="field">
+            <label class="check" for="voice-enabled">
+              <input id="voice-enabled" type="checkbox" />
+              French voice answers
+            </label>
+            <p class="note">Optional. Speech stays on this device. The microphone stays off until a drill starts.</p>
+            <p id="voice-setup-status" class="voice-setup" role="status"></p>
+          </div>
+
           <p id="form-error" class="form-error" role="alert"></p>
           <div class="actions">
             <button id="start" type="submit">Start</button>
@@ -176,6 +185,10 @@
           </span>
         </div>
       </div>
+      <p id="voice-live" class="voice-live" hidden>
+        <span id="voice-live-text" role="status"></span>
+        <button id="voice-live-off" type="button" class="secondary">Voice off</button>
+      </p>
       <p class="hints"><kbd>R</kbd> restart · <kbd>Esc</kbd> end</p>
     </section>
 

@@ -148,6 +148,42 @@ export function canonicalTranscript(raw: string): string {
   return tokenize(raw).join(' ');
 }
 
+/**
+ * Words that can still be the start of a longer number in the same breath.
+ * A one-word answer such as "sept" or "quinze" is not in this set.
+ */
+const GROWABLE_LAST = new Set([
+  'quatre',
+  'dix',
+  'vingt',
+  'trente',
+  'quarante',
+  'cinquante',
+  'soixante',
+  'septante',
+  'huitante',
+  'octante',
+  'nonante',
+  'cent',
+  'cents',
+  'mille',
+  'mil',
+]);
+
+/**
+ * True when another word could still change this number, as in "cent"
+ * before "cent onze", or "quarante" before "quarante deux".
+ */
+export function frenchNumberCanGrow(raw: string): boolean {
+  const tokens = rewriteHomophones(tokenize(raw).filter((token) => !FILLERS.has(token)));
+  if (tokens[0] === 'moins') tokens.shift();
+  const last = tokens[tokens.length - 1];
+  if (!last || parseFrenchNumber(tokens.join(' ')) === null) return false;
+  if (GROWABLE_LAST.has(last)) return true;
+  const before = tokens[tokens.length - 2];
+  return SIMPLE_UNITS[last] !== undefined && (before === 'mille' || before === 'mil');
+}
+
 export function parseFrenchNumber(raw: string): number | null {
   const tokens = rewriteHomophones(tokenize(raw).filter((token) => !FILLERS.has(token)));
   if (tokens.length === 0) return null;

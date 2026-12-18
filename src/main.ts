@@ -26,6 +26,8 @@ import {
 import type { QuestionRecord, SessionRecord, Settings } from './types';
 import { OPERATIONS, OPERATORS } from './types';
 import type { Operation, Operator } from './types';
+import { VoiceInput, loadVoiceEnabled, saveVoiceEnabled } from './voice';
+import type { VoiceSnapshot } from './voice';
 
 type ScreenName = 'settings' | 'play' | 'end' | 'history';
 
@@ -60,12 +62,17 @@ const operandMaxInput = must<HTMLInputElement>('operand-max');
 const standardFields = must('standard-fields');
 const chainFields = must('chain-fields');
 const formError = must('form-error');
+const voiceInput = must<HTMLInputElement>('voice-enabled');
+const voiceSetupStatus = must('voice-setup-status');
 const startButton = must<HTMLButtonElement>('start');
 const openHistoryButton = must<HTMLButtonElement>('open-history');
 const playMain = must('play-main');
 const equation = must('equation');
 const problemEl = must('problem');
 const answerInput = must<HTMLInputElement>('answer');
+const voiceLive = must('voice-live');
+const voiceLiveText = must('voice-live-text');
+const voiceLiveOff = must<HTMLButtonElement>('voice-live-off');
 const scoreEl = must('score');
 const timerEl = must('timer');
 const endScore = must('end-score');
@@ -90,6 +97,16 @@ let screen: ScreenName = 'settings';
 let live: Live | null = null;
 let timerId = 0;
 let filling = false;
+let voiceEnabled = loadVoiceEnabled(localStorage);
+let voiceView: VoiceSnapshot = { phase: 'idle', progress: null, heard: '', message: '' };
+
+const voice = new VoiceInput(
+  (snapshot) => {
+    voiceView = snapshot;
+    renderVoice();
+  },
+  (value) => acceptCurrent(value),
+);
 
 buildPresetOptions();
 form.addEventListener('submit', (event) => {
@@ -106,6 +123,21 @@ historyBackButton.addEventListener('click', () => show('settings'));
 exportButton.addEventListener('click', exportSessions);
 importButton.addEventListener('click', () => importFile.click());
 importFile.addEventListener('change', importSessions);
+voiceInput.checked = voiceEnabled;
+voice.setEnabled(voiceEnabled, false);
+voiceInput.addEventListener('change', () => {
+  voiceEnabled = voiceInput.checked;
+  saveVoiceEnabled(localStorage, voiceEnabled);
+  voice.setEnabled(voiceEnabled);
+  renderVoice();
+});
+voiceLiveOff.addEventListener('click', () => {
+  voiceEnabled = false;
+  voiceInput.checked = false;
+  saveVoiceEnabled(localStorage, false);
+  voice.setEnabled(false);
+  if (screen === 'play') answerInput.focus();
+});
 answerInput.addEventListener('input', onAnswer);
 answerInput.addEventListener('blur', () => {
   if (screen === 'play') requestAnimationFrame(() => answerInput.focus());
@@ -240,6 +272,7 @@ function advance(): void {
       shownAt: performance.now(),
     };
     renderLive();
+    voice.setTarget(live.current.answer);
   } catch {
     finish('escape');
   }
@@ -263,6 +296,12 @@ function onAnswer(): void {
   const clean = sanitize(answerInput.value);
   if (clean !== answerInput.value) answerInput.value = clean;
   if (clean.length === 0 || Number(clean) !== live.current.answer) return;
+  voice.noteTyped();
+  acceptCurrent(live.current.answer);
+}
+
+function acceptCurrent(answer: number): void {
+  if (!live || live.current.answer !== answer) return;
   live.questions.push({
     problem: live.current.prompt,
     operation: live.current.operation,
@@ -391,6 +430,8 @@ function show(next: ScreenName): void {
     renderHistory();
     historyBackButton.focus();
   }
+  renderVoice();
+  syncVoice();
 }
 
 function renderHistory(): void {
@@ -504,9 +545,29 @@ function importSessions(): void {
   reader.readAsText(file);
 }
 
+function renderVoice(): void {
+  voiceSetupStatus.textContent = screen === 'settings' && voiceEnabled ? voiceView.message : '';
+  const showLive = screen === 'play' && voiceEnabled && voiceView.phase !== 'idle';
+  voiceLive.hidden = !showLive;
+  if (!showLive) return;
+  const heard = voiceView.heard ? ` · ${voiceView.heard}` : '';
+  voiceLiveText.textContent = `${voiceView.message}${heard}`;
+  voiceLiveText.classList.toggle('voice-error', voiceView.phase === 'error');
+  voiceLiveOff.hidden = voiceView.phase === 'error' && voiceView.message === '';
+}
+
+function syncVoice(): void {
+  if (screen === 'play' && live && voiceEnabled) {
+    void voice.start(live.current.answer);
+    return;
+  }
+  voice.stop();
+}
+
 function onFormEdit(event: Event): void {
   if (filling) return;
   const target = event.target;
+  if (target === voiceInput) return;
   if (target === presetSelect) {
     if (presetSelect.value === 'custom') return;
     const preset = PRESETS.find((item) => item.id === presetSelect.value);

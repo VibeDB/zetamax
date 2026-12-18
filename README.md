@@ -1,6 +1,6 @@
 # Zetamax
 
-A keyboard-only mental arithmetic drill, in the style of [Zetamac](https://arithmetic.zetamac.com/), for pilot selection practice (ENAC, AEON/PASS). It runs entirely in the browser: no account, no server, no tracking.
+A mental arithmetic drill, in the style of [Zetamac](https://arithmetic.zetamac.com/), for pilot selection practice (ENAC, AEON/PASS). It runs entirely in the browser: no account, no server, no tracking. Answers are typed. French voice answers are optional and stay on the device.
 
 Standard mode serves one problem at a time. The answer field advances as soon as the typed number is correct. Subtraction is the inverse of an addition, so answers are never negative. Division is the inverse of a multiplication, so answers are always whole numbers. Zetamac's default ranges are the starting preset: addition 2–100 + 2–100, multiplication 2–12 × 2–100, and subtraction and division as their inverses. The timer defaults to 120 seconds. Other lengths are 30 seconds through 10 minutes, or unlimited, which runs until you press Esc.
 
@@ -20,6 +20,12 @@ Each finished run is saved locally: date, mode, settings, score, and the time ta
 | Esc | Drill | End and save the score |
 | Esc | Results or history | Back to settings |
 | Digits, Backspace | Drill | Answer. No Enter key. |
+
+## Voice
+
+The setup screen can turn on French voice answers. The choice is stored in this browser. The speech model is not downloaded, and the microphone is not requested, until voice is turned on or a drill starts with voice already on. Recognition uses Vosk in WebAssembly. Partial results advance the drill as soon as the spoken number matches. Typing keeps working at the same time. Ending a drill, pressing Esc, or turning voice off releases the microphone.
+
+The model is the Apache-2.0 `vosk-model-small-fr-0.22` zip. The host that publishes it does not send CORS headers, so the Pages build downloads it into `dist/` and the site serves it from its own origin. It is not stored in git. After the first download the browser keeps a copy, and Vosk keeps the unpacked model in IndexedDB, so later drills can load it offline.
 
 Tab, Space, and the arrow keys operate the settings form.
 

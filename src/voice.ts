@@ -74,6 +74,8 @@ export class VoiceInput {
     );
     this.gate = new PartialSpeech(
       (value) => this.digits.offer(value),
+      (fn, ms) => window.setTimeout(fn, ms),
+      (id) => window.clearTimeout(id),
       () => this.digits.abandon(),
     );
   }
@@ -301,7 +303,10 @@ export class VoiceInput {
     if (!this.listening || this.target === null) return;
     // Vosk clears the partial between "quatre" and the final "quatre-vingts".
     // An empty partial is not a new hypothesis and must not drop the hold.
-    if (phase === 'partial' && !canonicalTranscript(text)) return;
+    if (phase === 'partial' && !canonicalTranscript(text)) {
+      this.gate.pause();
+      return;
+    }
     this.heardRaw = text;
     const step = followSpeech(this.follow, text, this.target, phase, performance.now());
     this.follow = step.follow;

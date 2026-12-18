@@ -70,6 +70,7 @@ const playMain = must('play-main');
 const equation = must('equation');
 const problemEl = must('problem');
 const answerInput = must<HTMLInputElement>('answer');
+const answerCaret = must('answer-caret');
 const voiceLive = must('voice-live');
 const voiceLiveText = must('voice-live-text');
 const voiceLiveOff = must<HTMLButtonElement>('voice-live-off');
@@ -139,8 +140,13 @@ voiceLiveOff.addEventListener('click', () => {
   if (screen === 'play') answerInput.focus();
 });
 answerInput.addEventListener('input', onAnswer);
+answerInput.addEventListener('keyup', placeCaret);
+answerInput.addEventListener('click', placeCaret);
 answerInput.addEventListener('blur', () => {
   if (screen === 'play') requestAnimationFrame(() => answerInput.focus());
+});
+document.addEventListener('selectionchange', () => {
+  if (screen === 'play' && document.activeElement === answerInput) placeCaret();
 });
 window.addEventListener('resize', () => {
   if (screen === 'play') fitEquation();
@@ -294,7 +300,12 @@ function renderTimer(): void {
 function onAnswer(): void {
   if (!live) return;
   const clean = sanitize(answerInput.value);
-  if (clean !== answerInput.value) answerInput.value = clean;
+  if (clean !== answerInput.value) {
+    answerInput.value = clean;
+    answerInput.setSelectionRange(clean.length, clean.length);
+  }
+  placeCaret();
+  fitEquation();
   if (clean.length === 0 || Number(clean) !== live.current.answer) return;
   voice.noteTyped();
   acceptCurrent(live.current.answer);
@@ -320,7 +331,7 @@ function renderLive(): void {
   if (!live) return;
   problemEl.textContent = live.current.prompt;
   answerInput.value = '';
-  answerInput.style.width = `${String(live.current.answer).length}ch`;
+  placeCaret();
   scoreEl.textContent = String(live.questions.length);
   renderTimer();
   fitEquation();
@@ -696,8 +707,18 @@ function readNum(input: HTMLInputElement): number {
   return Math.round(Number(input.value));
 }
 
+function placeCaret(): void {
+  const length = answerInput.value.length;
+  answerInput.style.width = `${Math.max(length, 1)}ch`;
+  const index =
+    answerInput.selectionDirection === 'backward'
+      ? (answerInput.selectionStart ?? 0)
+      : (answerInput.selectionEnd ?? length);
+  answerCaret.style.transform = `translateX(${index}ch)`;
+}
+
 function sanitize(raw: string): string {
-  return raw.replace(/\D/g, '').slice(0, 12).replace(/^0+(?=\d)/, '');
+  return raw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
 }
 
 function stopTimer(): void {

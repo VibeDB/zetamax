@@ -2,7 +2,7 @@ import type { KaldiRecognizer, Model } from 'vosk-browser';
 import { frenchNumberGrammar } from './french-grammar';
 import { canonicalTranscript, sealSpeech } from './french';
 import { SpokenDigits, commitFollow, emptyFollow, followSpeech } from './voice-type';
-import type { SpeechFollow } from './voice-type';
+import type { AnswerTone, SpeechFollow } from './voice-type';
 
 export const VOICE_STORAGE_KEY = 'zetamax.voice';
 
@@ -61,12 +61,15 @@ export class VoiceInput {
     private readonly onChange: SnapshotListener,
     private readonly onPaint: (text: string) => void,
     private readonly onAccept: (value: number) => void,
+    private readonly onTone: (tone: AnswerTone) => void = () => undefined,
   ) {
     this.digits = new SpokenDigits(
       (text) => this.onPaint(text),
       (value) => this.commitSpoken(value),
       (fn, ms) => window.setTimeout(fn, ms),
       (id) => window.clearTimeout(id),
+      (tone) => this.onTone(tone),
+      () => this.target,
     );
   }
 

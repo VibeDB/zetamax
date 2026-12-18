@@ -7,9 +7,27 @@ export const VOICE_DIGIT_MS = 70;
 /** Stillness after the last digit before that number is checked. */
 export const VOICE_SETTLE_MS = 150;
 
+/** Background on the answer field. Keyboard answers stay plain. */
+export type AnswerTone = 'none' | 'correct' | 'wrong';
+
+/**
+ * Green or red only once a spoken number is fully typed.
+ * A prefix still arriving, and anything from the keyboard, stay plain.
+ */
+export function answerTone(
+  source: 'keyboard' | 'voice',
+  phase: 'typing' | 'ready',
+  value: number,
+  answer: number,
+): AnswerTone {
+  if (source !== 'voice' || phase !== 'ready') return 'none';
+  return value === answer ? 'correct' : 'wrong';
+}
+
 /**
  * Types a spoken number one character at a time, then commits it.
  * A newer number replaces an in-flight one. `stop` drops every timer.
+ * The field is tinted only after the full number is on screen.
  */
 export class SpokenDigits {
   private timer: number | null = null;
@@ -20,12 +38,15 @@ export class SpokenDigits {
   private written = '';
   /** Number left on screen after it settled, so a repeat does not retype it. */
   private shown = '';
+  private tone: AnswerTone = 'none';
 
   constructor(
     private readonly paint: (text: string) => void,
     private readonly commit: (value: number) => void,
     private readonly schedule: (fn: () => void, ms: number) => number,
     private readonly cancelTimer: (id: number) => void,
+    private readonly onTone: (tone: AnswerTone) => void = () => undefined,
+    private readonly expectedAnswer: () => number | null = () => null,
   ) {}
 
   offer(value: number): void {
@@ -34,9 +55,15 @@ export class SpokenDigits {
     if (text === this.pending || (text === this.shown && this.pending === '')) return;
     this.clearTimer();
     this.shown = '';
+    this.emit('none');
     if (this.written && text.startsWith(this.written)) {
       this.pending = text;
-      this.arm(this.written.length === text.length ? VOICE_SETTLE_MS : VOICE_DIGIT_MS);
+      if (this.written.length === text.length) {
+        this.reveal('ready');
+        this.arm(VOICE_SETTLE_MS);
+      } else {
+        this.arm(VOICE_DIGIT_MS);
+      }
       return;
     }
     this.pending = text;
@@ -55,6 +82,7 @@ export class SpokenDigits {
     this.pending = '';
     this.written = '';
     this.shown = '';
+    this.emit('none');
   }
 
   private arm(ms: number): void {
@@ -73,6 +101,8 @@ export class SpokenDigits {
       this.paint(this.written);
       if (generation !== this.generation || !this.pending) return;
       const last = this.written.length === this.pending.length;
+      this.reveal(last ? 'ready' : 'typing');
+      if (generation !== this.generation || !this.pending) return;
       this.arm(last ? VOICE_SETTLE_MS : VOICE_DIGIT_MS);
       return;
     }
@@ -81,6 +111,22 @@ export class SpokenDigits {
     this.pending = '';
     this.written = '';
     this.commit(value);
+  }
+
+  private reveal(phase: 'typing' | 'ready'): void {
+    const answer = this.expectedAnswer();
+    if (answer === null || !this.pending) {
+      this.emit('none');
+      return;
+    }
+    const value = Number(phase === 'ready' ? this.pending : this.written);
+    this.emit(answerTone('voice', phase, value, answer));
+  }
+
+  private emit(tone: AnswerTone): void {
+    if (this.tone === tone) return;
+    this.tone = tone;
+    this.onTone(tone);
   }
 
   private clearTimer(): void {

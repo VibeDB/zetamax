@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { sealSpeech } from '../src/french';
-import { commitFollow, emptyFollow, followSpeech, SpokenDigits, VOICE_DIGIT_MS, VOICE_SETTLE_MS } from '../src/voice-type';
-import type { SpeechFollow } from '../src/voice-type';
+import {
+  answerTone,
+  commitFollow,
+  emptyFollow,
+  followSpeech,
+  SpokenDigits,
+  VOICE_DIGIT_MS,
+  VOICE_SETTLE_MS,
+} from '../src/voice-type';
+import type { AnswerTone, SpeechFollow } from '../src/voice-type';
 
 interface Clock {
   now: number;
@@ -185,6 +193,7 @@ describe('spoken answer follow-up', () => {
     accepted: number[];
     rejected: number[];
     painted: string[];
+    tone: AnswerTone;
     digits: SpokenDigits;
     time: Clock;
     hear(raw: string, phase?: 'partial' | 'final'): void;
@@ -196,6 +205,7 @@ describe('spoken answer follow-up', () => {
     const painted: string[] = [];
     const accepted: number[] = [];
     const rejected: number[] = [];
+    let tone: AnswerTone = 'none';
     const state: { follow: SpeechFollow; target: number } = { follow: emptyFollow(), target };
     const digits = new SpokenDigits(
       (text) => painted.push(text),
@@ -211,6 +221,10 @@ describe('spoken answer follow-up', () => {
       },
       (fn, ms) => time.schedule(fn, ms),
       (id) => time.cancel(id),
+      (next) => {
+        tone = next;
+      },
+      () => state.target,
     );
     return {
       get follow() {
@@ -227,6 +241,9 @@ describe('spoken answer follow-up', () => {
       accepted,
       rejected,
       painted,
+      get tone() {
+        return tone;
+      },
       digits,
       time,
       hear(raw, phase = 'partial') {
@@ -311,6 +328,158 @@ describe('spoken answer follow-up', () => {
     run.hear('quarante deux sept');
     run.time.advance(VOICE_DIGIT_MS + VOICE_SETTLE_MS);
     expect(run.accepted).toEqual([42, 7]);
+  });
+
+  it('turns green once a correct spoken number is fully typed, before the drill advances', () => {
+    const run = session(42);
+    run.hear('quarante deux');
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('4');
+    expect(run.tone).toBe('none');
+
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('42');
+    expect(run.tone).toBe('correct');
+    expect(run.accepted).toEqual([]);
+
+    run.hear('quarante deux');
+    expect(run.tone).toBe('correct');
+    run.time.advance(VOICE_SETTLE_MS - 1);
+    expect(run.tone).toBe('correct');
+    expect(run.accepted).toEqual([]);
+
+    run.time.advance(1);
+    expect(run.accepted).toEqual([42]);
+    expect(run.tone).toBe('none');
+  });
+
+  it('turns red once a wrong spoken number is fully typed, and keeps it after the pause', () => {
+    const run = session(15);
+    run.hear('douze');
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('1');
+    expect(run.tone).toBe('none');
+
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('12');
+    expect(run.tone).toBe('wrong');
+    expect(run.rejected).toEqual([]);
+
+    run.time.advance(VOICE_SETTLE_MS);
+    expect(run.rejected).toEqual([12]);
+    expect(run.tone).toBe('wrong');
+
+    run.hear('douze');
+    expect(run.tone).toBe('wrong');
+    expect(run.painted.at(-1)).toBe('12');
+  });
+
+  it('stays plain while a matching prefix is only the start of a longer spoken number', () => {
+    const run = session(4);
+    run.hear('quarante deux');
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('4');
+    expect(run.tone).toBe('none');
+
+    run.hear('quatre');
+    expect(run.painted.at(-1)).toBe('4');
+    expect(run.tone).toBe('correct');
+    expect(run.accepted).toEqual([]);
+    run.time.advance(VOICE_SETTLE_MS);
+    expect(run.accepted).toEqual([4]);
+    expect(run.tone).toBe('none');
+  });
+
+  it('clears the tint as soon as a correction starts, before the new digits appear', () => {
+    const run = session(15);
+    run.hear('douze');
+    run.time.advance(VOICE_DIGIT_MS * 2);
+    expect(run.tone).toBe('wrong');
+
+    run.hear('quinze');
+    expect(run.tone).toBe('none');
+    expect(run.painted.at(-1)).toBe('');
+
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('1');
+    expect(run.tone).toBe('none');
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('15');
+    expect(run.tone).toBe('correct');
+    expect(run.accepted).toEqual([]);
+  });
+
+  it('clears a finished tint when the same breath extends the number', () => {
+    const run = session(200);
+    run.hear('deux');
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('2');
+    expect(run.tone).toBe('wrong');
+
+    run.hear('deux cents');
+    expect(run.tone).toBe('none');
+    expect(run.painted.at(-1)).toBe('2');
+
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('20');
+    expect(run.tone).toBe('none');
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('200');
+    expect(run.tone).toBe('correct');
+    expect(run.accepted).toEqual([]);
+
+    run.time.advance(VOICE_SETTLE_MS);
+    expect(run.accepted).toEqual([200]);
+    expect(run.tone).toBe('none');
+  });
+
+  it('does not highlight keyboard input, and clears a voice tint when typing starts', () => {
+    expect(answerTone('keyboard', 'ready', 15, 15)).toBe('none');
+    expect(answerTone('keyboard', 'typing', 1, 15)).toBe('none');
+    expect(answerTone('voice', 'typing', 15, 15)).toBe('none');
+
+    const run = session(15);
+    run.hear('douze');
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(run.tone).toBe('wrong');
+    run.holdKeyboard('douze');
+    expect(run.tone).toBe('none');
+    expect(run.rejected).toEqual([12]);
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(run.tone).toBe('none');
+    expect(run.accepted).toEqual([]);
+  });
+
+  it('clears the tint on restart and can color the next spoken answer', () => {
+    const run = session(12);
+    run.hear('douze');
+    run.time.advance(VOICE_DIGIT_MS * 2);
+    expect(run.tone).toBe('correct');
+    expect(run.accepted).toEqual([]);
+
+    run.target = 7;
+    expect(run.tone).toBe('none');
+    run.time.advance(VOICE_SETTLE_MS + 1000);
+    expect(run.accepted).toEqual([]);
+    expect(run.tone).toBe('none');
+
+    run.hear('sept');
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('7');
+    expect(run.tone).toBe('correct');
+    expect(run.accepted).toEqual([]);
+  });
+
+  it('clears the tint when the drill stops, and does not check the paused number', () => {
+    const run = session(12);
+    run.hear('douze');
+    run.time.advance(VOICE_DIGIT_MS * 2);
+    expect(run.tone).toBe('correct');
+    run.digits.stop();
+    expect(run.tone).toBe('none');
+    run.time.advance(VOICE_SETTLE_MS + 1000);
+    expect(run.accepted).toEqual([]);
+    expect(run.tone).toBe('none');
   });
 
   it('stops on keyboard input so the live hypothesis cannot still commit', () => {

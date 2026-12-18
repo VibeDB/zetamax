@@ -28,6 +28,8 @@ import { OPERATIONS, OPERATORS } from './types';
 import type { Operation, Operator } from './types';
 import { VoiceInput, loadVoiceEnabled, saveVoiceEnabled } from './voice';
 import type { VoiceSnapshot } from './voice';
+import { answerTone } from './voice-type';
+import type { AnswerTone } from './voice-type';
 
 type ScreenName = 'settings' | 'play' | 'end' | 'history';
 
@@ -71,6 +73,7 @@ const equation = must('equation');
 const problemEl = must('problem');
 const answerInput = must<HTMLInputElement>('answer');
 const answerCaret = must('answer-caret');
+const answerSlot = slotOf(answerInput);
 const voiceLive = must('voice-live');
 const voiceLiveText = must('voice-live-text');
 const voiceLiveOff = must<HTMLButtonElement>('voice-live-off');
@@ -110,6 +113,7 @@ const voice = new VoiceInput(
   },
   paintSpoken,
   (value) => acceptCurrent(value),
+  setAnswerTone,
 );
 
 buildPresetOptions();
@@ -312,6 +316,7 @@ function onAnswer(): void {
   placeCaret();
   fitEquation();
   const typed = readTyped(clean);
+  setAnswerTone(answerTone('keyboard', typed === null ? 'typing' : 'ready', typed ?? 0, live.current.answer));
   if (typed === null || typed !== live.current.answer) return;
   acceptCurrent(live.current.answer);
 }
@@ -346,6 +351,7 @@ function renderLive(): void {
   if (!live) return;
   problemEl.textContent = live.current.prompt;
   answerInput.value = '';
+  setAnswerTone('none');
   placeCaret();
   scoreEl.textContent = String(live.questions.length);
   renderTimer();
@@ -722,6 +728,11 @@ function readNum(input: HTMLInputElement): number {
   return Math.round(Number(input.value));
 }
 
+function setAnswerTone(tone: AnswerTone): void {
+  answerSlot.classList.toggle('answer-correct', tone === 'correct');
+  answerSlot.classList.toggle('answer-wrong', tone === 'wrong');
+}
+
 function placeCaret(): void {
   const value = answerInput.value;
   const length = value.length;
@@ -792,4 +803,10 @@ function must<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
   if (!node) throw new Error(`Missing #${id}`);
   return node as T;
+}
+
+function slotOf(node: HTMLElement): HTMLElement {
+  const slot = node.parentElement;
+  if (!(slot instanceof HTMLElement)) throw new Error('Missing answer slot');
+  return slot;
 }

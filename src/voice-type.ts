@@ -1,11 +1,17 @@
-import { emptySpeechCursor, sealSpeech, stepSpeech } from './french';
+import { emptySpeechCursor, frenchNumberCanGrow, sealSpeech, stepSpeech } from './french';
 import type { SpeechCursor, SpeechStep } from './french';
 
 /** Gap between digits as a spoken number lands in the answer field. */
 export const VOICE_DIGIT_MS = 70;
 
-/** Stillness after the last digit before that number is checked. */
+/** Stillness after a wrong spoken number, before it is checked. */
 export const VOICE_SETTLE_MS = 150;
+
+/** Green stays this long after a correct spoken number is fully typed, then the drill advances. */
+export const VOICE_CORRECT_MS = 1000;
+
+/** A partial that can still grow must sit still this long before it is typed. */
+export const VOICE_PARTIAL_MS = 300;
 
 /** Background on the answer field. Keyboard answers stay plain. */
 export type AnswerTone = 'none' | 'correct' | 'wrong';
@@ -28,6 +34,7 @@ export function answerTone(
  * Types a spoken number one character at a time, then commits it.
  * A newer number replaces an in-flight one. `stop` drops every timer.
  * The field is tinted only after the full number is on screen.
+ * A correct number then waits a second, still green, before it is checked.
  */
 export class SpokenDigits {
   private timer: number | null = null;
@@ -60,7 +67,7 @@ export class SpokenDigits {
       this.pending = text;
       if (this.written.length === text.length) {
         this.reveal('ready');
-        this.arm(VOICE_SETTLE_MS);
+        this.arm(this.holdReady());
       } else {
         this.arm(VOICE_DIGIT_MS);
       }
@@ -85,6 +92,13 @@ export class SpokenDigits {
     this.emit('none');
   }
 
+  /** A newer partial replaced this number. Clears it so it cannot be checked. */
+  abandon(): void {
+    const busy = this.pending !== '' || this.written !== '' || this.shown !== '';
+    this.stop();
+    if (busy) this.paint('');
+  }
+
   private arm(ms: number): void {
     const generation = this.generation;
     this.timer = this.schedule(() => {
@@ -103,7 +117,7 @@ export class SpokenDigits {
       const last = this.written.length === this.pending.length;
       this.reveal(last ? 'ready' : 'typing');
       if (generation !== this.generation || !this.pending) return;
-      this.arm(last ? VOICE_SETTLE_MS : VOICE_DIGIT_MS);
+      this.arm(last ? this.holdReady() : VOICE_DIGIT_MS);
       return;
     }
     const value = Number(this.pending);
@@ -111,6 +125,12 @@ export class SpokenDigits {
     this.pending = '';
     this.written = '';
     this.commit(value);
+  }
+
+  private holdReady(): number {
+    const answer = this.expectedAnswer();
+    if (answer !== null && this.pending !== '' && Number(this.pending) === answer) return VOICE_CORRECT_MS;
+    return VOICE_SETTLE_MS;
   }
 
   private reveal(phase: 'typing' | 'ready'): void {
@@ -127,6 +147,62 @@ export class SpokenDigits {
     if (this.tone === tone) return;
     this.tone = tone;
     this.onTone(tone);
+  }
+
+  private clearTimer(): void {
+    if (this.timer === null) return;
+    this.cancelTimer(this.timer);
+    this.timer = null;
+  }
+}
+
+/**
+ * Keeps a partial that can still grow off the answer field until it settles,
+ * a final result arrives, or the phrase becomes a finished number.
+ * Repeated copies of the same partial do not restart the wait.
+ */
+export class PartialSpeech {
+  private timer: number | null = null;
+  private generation = 0;
+  private heldText = '';
+  private released = '';
+
+  constructor(
+    private readonly offer: (value: number) => void,
+    private readonly schedule: (fn: () => void, ms: number) => number,
+    private readonly cancelTimer: (id: number) => void,
+    private readonly onDefer: () => void = () => undefined,
+  ) {}
+
+  submit(value: number, text: string, phase: 'partial' | 'final'): void {
+    if (phase === 'final' || !frenchNumberCanGrow(text)) {
+      this.clearTimer();
+      this.heldText = '';
+      this.released = text;
+      this.offer(value);
+      return;
+    }
+    if (text === this.released || (text === this.heldText && this.timer !== null)) return;
+    this.clearTimer();
+    this.heldText = text;
+    this.released = '';
+    this.onDefer();
+    const generation = this.generation;
+    this.timer = this.schedule(() => {
+      if (generation !== this.generation) return;
+      this.timer = null;
+      if (this.heldText !== text) return;
+      this.heldText = '';
+      this.released = text;
+      this.offer(value);
+    }, VOICE_PARTIAL_MS);
+  }
+
+  cancel(): void {
+    this.generation += 1;
+    this.clearTimer();
+    this.heldText = '';
+    this.released = '';
   }
 
   private clearTimer(): void {

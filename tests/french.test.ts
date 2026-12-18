@@ -4,6 +4,7 @@ import {
   canonicalTranscript,
   emptySpeechCursor,
   formatFrenchNumber,
+  frenchNumberCanGrow,
   parseFrenchNumber,
   sealSpeech,
   stepSpeech,
@@ -328,5 +329,16 @@ describe('spoken answer matching', () => {
       state = step.cursor;
     });
     expect(matchedAt).toEqual([1, 3, 6]);
+  });
+});
+
+describe('numbers that can still grow', () => {
+  it('holds stems and types a finished number at once', () => {
+    for (const open of ['cent', 'cents', 'mille', 'quatre', 'dix', 'vingt', 'trente', 'quarante', 'cinquante', 'soixante', 'septante', 'quatre vingt', 'soixante dix', 'deux cent', 'mille deux', 'moins cent']) {
+      expect(frenchNumberCanGrow(open), open).toBe(true);
+    }
+    for (const closed of ['sept', 'quinze', 'zéro', 'cent onze', 'quarante deux', 'quatre vingt douze', 'quatre vingts', 'dix sept', 'vingt et un', 'soixante et onze', 'deux']) {
+      expect(frenchNumberCanGrow(closed), closed).toBe(false);
+    }
   });
 });

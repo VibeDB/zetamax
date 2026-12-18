@@ -1,7 +1,7 @@
 import type { KaldiRecognizer, Model } from 'vosk-browser';
 import { frenchNumberGrammar } from './french-grammar';
 import { canonicalTranscript, sealSpeech } from './french';
-import { SpokenDigits, commitFollow, emptyFollow, followSpeech } from './voice-type';
+import { PartialSpeech, SpokenDigits, commitFollow, emptyFollow, followSpeech } from './voice-type';
 import type { AnswerTone, SpeechFollow } from './voice-type';
 
 export const VOICE_STORAGE_KEY = 'zetamax.voice';
@@ -56,6 +56,7 @@ export class VoiceInput {
   private recognizer: KaldiRecognizer | null = null;
   private snapshot: VoiceSnapshot = idleSnapshot();
   private readonly digits: SpokenDigits;
+  private readonly gate: PartialSpeech;
 
   constructor(
     private readonly onChange: SnapshotListener,
@@ -70,6 +71,12 @@ export class VoiceInput {
       (id) => window.clearTimeout(id),
       (tone) => this.onTone(tone),
       () => this.target,
+    );
+    this.gate = new PartialSpeech(
+      (value) => this.digits.offer(value),
+      (fn, ms) => window.setTimeout(fn, ms),
+      (id) => window.clearTimeout(id),
+      () => this.digits.abandon(),
     );
   }
 
@@ -98,7 +105,7 @@ export class VoiceInput {
 
   async start(target: number): Promise<void> {
     if (!this.enabled) return;
-    this.digits.stop();
+    this.dropSpoken();
     this.follow = emptyFollow();
     this.target = target;
     this.heardRaw = '';
@@ -124,7 +131,7 @@ export class VoiceInput {
   }
 
   setTarget(target: number): void {
-    this.digits.stop();
+    this.dropSpoken();
     this.follow = { cursor: this.follow.cursor, anchor: '' };
     this.target = target;
     if (this.listening && this.snapshot.phase === 'listening') this.publish(this.listeningSnapshot(''));
@@ -132,14 +139,14 @@ export class VoiceInput {
 
   /** The keyboard took the field, so a pending voice answer must not land on top of it. */
   noteTyped(): void {
-    this.digits.stop();
+    this.dropSpoken();
     this.follow = { cursor: sealSpeech(this.follow.cursor, this.heardRaw, performance.now()), anchor: '' };
     this.heardRaw = '';
   }
 
   stop(): void {
     const wasListening = this.listening || this.opening;
-    this.digits.stop();
+    this.dropSpoken();
     this.listening = false;
     this.target = null;
     this.follow = emptyFollow();
@@ -155,7 +162,7 @@ export class VoiceInput {
   }
 
   private halt(): void {
-    this.digits.stop();
+    this.dropSpoken();
     this.listening = false;
     this.session += 1;
     this.target = null;
@@ -297,9 +304,14 @@ export class VoiceInput {
     this.heardRaw = text;
     const step = followSpeech(this.follow, text, this.target, phase, performance.now());
     this.follow = step.follow;
-    if (step.value !== null) this.digits.offer(step.value);
-    else if (step.disarm) this.digits.stop();
+    if (step.value !== null) this.gate.submit(step.value, step.follow.anchor, phase);
+    else if (step.disarm) this.dropSpoken();
     this.publish(this.listeningSnapshot(canonicalTranscript(text)));
+  }
+
+  private dropSpoken(): void {
+    this.gate.cancel();
+    this.digits.stop();
   }
 
   private commitSpoken(value: number): void {

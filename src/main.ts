@@ -98,14 +98,17 @@ let screen: ScreenName = 'settings';
 let live: Live | null = null;
 let timerId = 0;
 let filling = false;
+let voicing = false;
 let voiceEnabled = loadVoiceEnabled(localStorage);
 let voiceView: VoiceSnapshot = { phase: 'idle', progress: null, heard: '', message: '' };
+let minusWidth: { font: string; ch: number } | null = null;
 
 const voice = new VoiceInput(
   (snapshot) => {
     voiceView = snapshot;
     renderVoice();
   },
+  paintSpoken,
   (value) => acceptCurrent(value),
 );
 
@@ -157,6 +160,7 @@ show('settings');
 
 function onKeyDown(event: KeyboardEvent): void {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (screen === 'play' && editsAnswer(event.key)) voice.noteTyped();
 
   if (event.key === 'Escape') {
     event.preventDefault();
@@ -298,7 +302,8 @@ function renderTimer(): void {
 }
 
 function onAnswer(): void {
-  if (!live) return;
+  if (voicing || !live) return;
+  voice.noteTyped();
   const clean = sanitize(answerInput.value);
   if (clean !== answerInput.value) {
     answerInput.value = clean;
@@ -306,9 +311,19 @@ function onAnswer(): void {
   }
   placeCaret();
   fitEquation();
-  if (clean.length === 0 || Number(clean) !== live.current.answer) return;
-  voice.noteTyped();
+  const typed = readTyped(clean);
+  if (typed === null || typed !== live.current.answer) return;
   acceptCurrent(live.current.answer);
+}
+
+function paintSpoken(text: string): void {
+  if (!live || screen !== 'play') return;
+  voicing = true;
+  answerInput.value = text;
+  answerInput.setSelectionRange(text.length, text.length);
+  placeCaret();
+  fitEquation();
+  voicing = false;
 }
 
 function acceptCurrent(answer: number): void {
@@ -708,17 +723,64 @@ function readNum(input: HTMLInputElement): number {
 }
 
 function placeCaret(): void {
-  const length = answerInput.value.length;
-  answerInput.style.width = `${Math.max(length, 1)}ch`;
+  const value = answerInput.value;
+  const length = value.length;
   const index =
     answerInput.selectionDirection === 'backward'
       ? (answerInput.selectionStart ?? 0)
       : (answerInput.selectionEnd ?? length);
-  answerCaret.style.transform = `translateX(${index}ch)`;
+  answerInput.style.width = `${Math.max(textCh(value), 1)}ch`;
+  answerCaret.style.transform = `translateX(${textCh(value.slice(0, index))}ch)`;
+}
+
+function textCh(text: string): number {
+  if (!text.includes('-')) return text.length;
+  let width = 0;
+  for (const char of text) width += char === '-' ? minusCh() : 1;
+  return width;
+}
+
+function minusCh(): number {
+  const computed = getComputedStyle(answerInput);
+  const font = `${computed.font}|${computed.fontVariantNumeric}`;
+  if (minusWidth?.font === font) return minusWidth.ch;
+  const probe = document.createElement('span');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.position = 'absolute';
+  probe.style.visibility = 'hidden';
+  probe.style.whiteSpace = 'pre';
+  probe.style.font = computed.font;
+  probe.style.fontVariantNumeric = computed.fontVariantNumeric;
+  probe.textContent = '0';
+  document.body.append(probe);
+  const digit = probe.getBoundingClientRect().width;
+  probe.textContent = '-';
+  const minus = probe.getBoundingClientRect().width;
+  probe.remove();
+  const ch = digit > 0 ? minus / digit : 1;
+  minusWidth = { font, ch };
+  return ch;
+}
+
+function editsAnswer(key: string): boolean {
+  if (key === 'Backspace' || key === 'Delete' || key === '-' || key === 'ArrowLeft' || key === 'ArrowRight') {
+    return true;
+  }
+  return key === 'Home' || key === 'End' || (key.length === 1 && key >= '0' && key <= '9');
+}
+
+function readTyped(clean: string): number | null {
+  if (!/^-?\d+$/.test(clean)) return null;
+  const value = Number(clean);
+  if (!Number.isSafeInteger(value) || Object.is(value, -0)) return null;
+  return value;
 }
 
 function sanitize(raw: string): string {
-  return raw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  const negative = raw.startsWith('-');
+  const digits = raw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  if (!digits) return negative ? '-' : '';
+  return `${negative ? '-' : ''}${digits}`;
 }
 
 function stopTimer(): void {

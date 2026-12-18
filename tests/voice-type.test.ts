@@ -1,0 +1,327 @@
+import { describe, expect, it } from 'vitest';
+import { sealSpeech } from '../src/french';
+import { commitFollow, emptyFollow, followSpeech, SpokenDigits, VOICE_DIGIT_MS, VOICE_SETTLE_MS } from '../src/voice-type';
+import type { SpeechFollow } from '../src/voice-type';
+
+interface Clock {
+  now: number;
+  advance(ms: number): void;
+  pending(): number;
+}
+
+function clock(): Clock & {
+  schedule: (fn: () => void, ms: number) => number;
+  cancel: (id: number) => void;
+} {
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  return {
+    get now() {
+      return now;
+    },
+    schedule(fn, ms) {
+      const id = nextId;
+      nextId += 1;
+      timers.set(id, { at: now + ms, fn });
+      return id;
+    },
+    cancel(id) {
+      timers.delete(id);
+    },
+    pending() {
+      return timers.size;
+    },
+    advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        let next: { id: number; at: number; fn: () => void } | null = null;
+        for (const [id, timer] of timers) {
+          if (timer.at <= end && (next === null || timer.at < next.at)) next = { id, ...timer };
+        }
+        if (!next) break;
+        timers.delete(next.id);
+        now = next.at;
+        next.fn();
+      }
+      now = end;
+    },
+  };
+}
+
+function typer() {
+  const painted: string[] = [];
+  const commits: number[] = [];
+  const time = clock();
+  const digits = new SpokenDigits(
+    (text) => painted.push(text),
+    (value) => commits.push(value),
+    (fn, ms) => time.schedule(fn, ms),
+    (id) => time.cancel(id),
+  );
+  return { digits, painted, commits, time };
+}
+
+describe('spoken digits', () => {
+  it('types each character after a short delay and checks only after the pause', () => {
+    const { digits, painted, commits, time } = typer();
+    digits.offer(42);
+    expect(painted).toEqual(['']);
+    expect(commits).toEqual([]);
+
+    time.advance(VOICE_DIGIT_MS - 1);
+    expect(painted).toEqual(['']);
+    time.advance(1);
+    expect(painted).toEqual(['', '4']);
+
+    time.advance(VOICE_DIGIT_MS);
+    expect(painted).toEqual(['', '4', '42']);
+    expect(commits).toEqual([]);
+
+    time.advance(VOICE_SETTLE_MS - 1);
+    expect(commits).toEqual([]);
+    time.advance(1);
+    expect(commits).toEqual([42]);
+    expect(time.pending()).toBe(0);
+  });
+
+  it('types a leading minus before the digits', () => {
+    const { digits, painted, commits, time } = typer();
+    digits.offer(-12);
+    time.advance(VOICE_DIGIT_MS);
+    expect(painted.at(-1)).toBe('-');
+    time.advance(VOICE_DIGIT_MS);
+    expect(painted.at(-1)).toBe('-1');
+    time.advance(VOICE_DIGIT_MS);
+    expect(painted.at(-1)).toBe('-12');
+    time.advance(VOICE_SETTLE_MS - 1);
+    expect(commits).toEqual([]);
+    time.advance(1);
+    expect(commits).toEqual([-12]);
+  });
+
+  it('does not restart the pause when the same number is heard again', () => {
+    const { digits, painted, commits, time } = typer();
+    digits.offer(40);
+    time.advance(VOICE_DIGIT_MS * 2);
+    expect(painted.at(-1)).toBe('40');
+    digits.offer(40);
+    time.advance(VOICE_SETTLE_MS);
+    expect(commits).toEqual([40]);
+    expect(painted).toEqual(['', '4', '40']);
+  });
+
+  it('lets a longer number replace a prefix before that prefix is checked', () => {
+    const { digits, painted, commits, time } = typer();
+    digits.offer(40);
+    digits.offer(42);
+    time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(painted).not.toContain('40');
+    expect(painted.at(-1)).toBe('42');
+    expect(commits).toEqual([42]);
+  });
+
+  it('keeps a digit already on screen when the new number extends it', () => {
+    const { digits, painted, commits, time } = typer();
+    digits.offer(40);
+    time.advance(VOICE_DIGIT_MS);
+    expect(painted.at(-1)).toBe('4');
+    const shown = painted.length;
+    digits.offer(42);
+    expect(painted).toHaveLength(shown);
+    expect(painted).not.toContain('40');
+    time.advance(VOICE_DIGIT_MS);
+    expect(painted.at(-1)).toBe('42');
+    time.advance(VOICE_SETTLE_MS);
+    expect(commits).toEqual([42]);
+  });
+
+  it('replaces a settled wrong number and checks the new one', () => {
+    const { digits, painted, commits, time } = typer();
+    digits.offer(12);
+    time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(commits).toEqual([12]);
+    digits.offer(15);
+    expect(painted.at(-1)).toBe('');
+    time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(painted.at(-1)).toBe('15');
+    expect(commits).toEqual([12, 15]);
+    expect(painted.join(' ')).not.toContain('121');
+  });
+
+  it('drops a pending type when the keyboard takes over', () => {
+    const { digits, painted, commits, time } = typer();
+    digits.offer(42);
+    time.advance(VOICE_DIGIT_MS);
+    expect(painted.at(-1)).toBe('4');
+    const shown = painted.length;
+    digits.stop();
+    time.advance(VOICE_DIGIT_MS + VOICE_SETTLE_MS + 1000);
+    expect(painted).toHaveLength(shown);
+    expect(commits).toEqual([]);
+    expect(time.pending()).toBe(0);
+  });
+
+  it('drops a pending check when the drill stops, and the next question can type again', () => {
+    const { digits, painted, commits, time } = typer();
+    digits.offer(12);
+    time.advance(VOICE_DIGIT_MS * 2);
+    expect(painted.at(-1)).toBe('12');
+    digits.stop();
+    time.advance(VOICE_SETTLE_MS + 1000);
+    expect(commits).toEqual([]);
+    expect(time.pending()).toBe(0);
+
+    digits.offer(12);
+    time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(commits).toEqual([12]);
+  });
+});
+
+describe('spoken answer follow-up', () => {
+  interface Session {
+    follow: SpeechFollow;
+    target: number;
+    accepted: number[];
+    rejected: number[];
+    painted: string[];
+    digits: SpokenDigits;
+    time: Clock;
+    hear(raw: string, phase?: 'partial' | 'final'): void;
+    holdKeyboard(raw: string): void;
+  }
+
+  function session(target: number): Session {
+    const time = clock();
+    const painted: string[] = [];
+    const accepted: number[] = [];
+    const rejected: number[] = [];
+    const state: { follow: SpeechFollow; target: number } = { follow: emptyFollow(), target };
+    const digits = new SpokenDigits(
+      (text) => painted.push(text),
+      (value) => {
+        if (value !== state.target) {
+          rejected.push(value);
+          return;
+        }
+        state.follow = commitFollow(state.follow, state.target, time.now);
+        state.follow = { cursor: state.follow.cursor, anchor: '' };
+        accepted.push(value);
+        digits.stop();
+      },
+      (fn, ms) => time.schedule(fn, ms),
+      (id) => time.cancel(id),
+    );
+    return {
+      get follow() {
+        return state.follow;
+      },
+      get target() {
+        return state.target;
+      },
+      set target(value: number) {
+        state.target = value;
+        digits.stop();
+        state.follow = { cursor: state.follow.cursor, anchor: '' };
+      },
+      accepted,
+      rejected,
+      painted,
+      digits,
+      time,
+      hear(raw, phase = 'partial') {
+        const step = followSpeech(state.follow, raw, state.target, phase, time.now);
+        state.follow = step.follow;
+        if (step.value !== null) digits.offer(step.value);
+        else if (step.disarm) digits.stop();
+      },
+      holdKeyboard(raw: string) {
+        digits.stop();
+        state.follow = { cursor: sealSpeech(state.follow.cursor, raw, time.now), anchor: '' };
+      },
+    };
+  }
+
+  it('types a compound number once and does not check the prefix', () => {
+    const run = session(42);
+    run.hear('quarante');
+    run.time.advance(VOICE_DIGIT_MS);
+    expect(run.painted.at(-1)).toBe('4');
+    run.hear('quarante deux');
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(run.painted).not.toContain('40');
+    expect(run.accepted).toEqual([42]);
+    expect(run.rejected).toEqual([]);
+  });
+
+  it('does not accept a prefix that matches when the phrase keeps growing', () => {
+    const run = session(40);
+    run.hear('quarante');
+    run.time.advance(VOICE_DIGIT_MS);
+    run.hear('quarante deux');
+    run.time.advance(VOICE_DIGIT_MS * 3 + VOICE_SETTLE_MS);
+    expect(run.accepted).toEqual([]);
+    expect(run.rejected).toEqual([42]);
+  });
+
+  it('accepts the prefix once the pause elapses without a longer number', () => {
+    const run = session(40);
+    run.hear('quarante');
+    run.hear('quarante');
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(run.accepted).toEqual([40]);
+  });
+
+  it('cancels a prefix that stopped being a complete number', () => {
+    const run = session(21);
+    run.hear('vingt');
+    run.time.advance(VOICE_DIGIT_MS * 2);
+    expect(run.painted.at(-1)).toBe('20');
+    run.hear('vingt et');
+    run.time.advance(VOICE_SETTLE_MS + 1000);
+    expect(run.accepted).toEqual([]);
+    expect(run.rejected).toEqual([]);
+    run.hear('vingt et un');
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(run.accepted).toEqual([21]);
+  });
+
+  it('shows a wrong number, then replaces it when a correction arrives', () => {
+    const run = session(15);
+    run.hear('douze');
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(run.rejected).toEqual([12]);
+    expect(run.accepted).toEqual([]);
+    run.hear('quinze');
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(run.painted.at(-1)).toBe('15');
+    expect(run.accepted).toEqual([15]);
+  });
+
+  it('does not carry a committed answer onto the next question', () => {
+    const run = session(42);
+    run.hear('quarante deux');
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(run.accepted).toEqual([42]);
+    run.target = 7;
+    run.hear('quarante deux');
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(run.accepted).toEqual([42]);
+    expect(run.rejected).toEqual([]);
+    run.hear('quarante deux sept');
+    run.time.advance(VOICE_DIGIT_MS + VOICE_SETTLE_MS);
+    expect(run.accepted).toEqual([42, 7]);
+  });
+
+  it('stops on keyboard input so the live hypothesis cannot still commit', () => {
+    const run = session(42);
+    run.hear('quarante deux');
+    run.time.advance(VOICE_DIGIT_MS);
+    run.holdKeyboard('quarante deux');
+    run.time.advance(5000);
+    expect(run.accepted).toEqual([]);
+    run.hear('quarante deux');
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_SETTLE_MS);
+    expect(run.accepted).toEqual([]);
+  });
+});

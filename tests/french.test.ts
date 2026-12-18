@@ -224,9 +224,11 @@ describe('spoken answer matching', () => {
   it('advances on a partial as soon as the number is complete', () => {
     const step = stepSpeech(cursor, 'quarante', 42, 'partial', 0);
     expect(step.matched).toBe(false);
+    expect(step.value).toBe(40);
     expect(step.heard).toBe('quarante');
     const next = stepSpeech(step.cursor, 'quarante deux', 42, 'partial', 50);
     expect(next.matched).toBe(true);
+    expect(next.value).toBe(42);
     expect(next.heard).toBe('quarante deux');
   });
 
@@ -281,6 +283,15 @@ describe('spoken answer matching', () => {
     expect(carried.matched).toBe(false);
     const added = stepSpeech(carried.cursor, 'douze quatre', 4, 'partial', 30);
     expect(added.matched).toBe(true);
+  });
+
+  it('reports a wrong or negative number without treating it as the answer', () => {
+    const wrong = stepSpeech(cursor, 'douze', 15, 'partial', 0);
+    expect(wrong.matched).toBe(false);
+    expect(wrong.value).toBe(12);
+    const negative = stepSpeech(cursor, 'moins douze', -12, 'partial', 0);
+    expect(negative.matched).toBe(true);
+    expect(negative.value).toBe(-12);
   });
 
   it('matches a final result that never had a partial', () => {

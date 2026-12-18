@@ -1,7 +1,8 @@
 import type { KaldiRecognizer, Model } from 'vosk-browser';
 import { frenchNumberGrammar } from './french-grammar';
-import { emptySpeechCursor, sealSpeech, stepSpeech } from './french';
-import type { SpeechCursor } from './french';
+import { canonicalTranscript, sealSpeech } from './french';
+import { SpokenDigits, commitFollow, emptyFollow, followSpeech } from './voice-type';
+import type { SpeechFollow } from './voice-type';
 
 export const VOICE_STORAGE_KEY = 'zetamax.voice';
 
@@ -39,7 +40,7 @@ export class VoiceInput {
   private enabled = false;
   private listening = false;
   private target: number | null = null;
-  private cursor: SpeechCursor = emptySpeechCursor();
+  private follow: SpeechFollow = emptyFollow();
   private heardRaw = '';
   private session = 0;
   private model: Model | null = null;
@@ -54,11 +55,20 @@ export class VoiceInput {
   private mute: GainNode | null = null;
   private recognizer: KaldiRecognizer | null = null;
   private snapshot: VoiceSnapshot = idleSnapshot();
+  private readonly digits: SpokenDigits;
 
   constructor(
     private readonly onChange: SnapshotListener,
-    private readonly onMatch: (value: number) => void,
-  ) {}
+    private readonly onPaint: (text: string) => void,
+    private readonly onAccept: (value: number) => void,
+  ) {
+    this.digits = new SpokenDigits(
+      (text) => this.onPaint(text),
+      (value) => this.commitSpoken(value),
+      (fn, ms) => window.setTimeout(fn, ms),
+      (id) => window.clearTimeout(id),
+    );
+  }
 
   current(): VoiceSnapshot {
     return this.snapshot;
@@ -85,8 +95,9 @@ export class VoiceInput {
 
   async start(target: number): Promise<void> {
     if (!this.enabled) return;
+    this.digits.stop();
+    this.follow = emptyFollow();
     this.target = target;
-    this.cursor = emptySpeechCursor();
     this.heardRaw = '';
     this.listening = true;
     if (this.stream) {
@@ -110,21 +121,25 @@ export class VoiceInput {
   }
 
   setTarget(target: number): void {
+    this.digits.stop();
+    this.follow = { cursor: this.follow.cursor, anchor: '' };
     this.target = target;
     if (this.listening && this.snapshot.phase === 'listening') this.publish(this.listeningSnapshot(''));
   }
 
-  /** The keyboard already accepted this question. */
+  /** The keyboard took the field, so a pending voice answer must not land on top of it. */
   noteTyped(): void {
-    this.cursor = sealSpeech(this.cursor, this.heardRaw, performance.now());
+    this.digits.stop();
+    this.follow = { cursor: sealSpeech(this.follow.cursor, this.heardRaw, performance.now()), anchor: '' };
     this.heardRaw = '';
   }
 
   stop(): void {
     const wasListening = this.listening || this.opening;
+    this.digits.stop();
     this.listening = false;
     this.target = null;
-    this.cursor = emptySpeechCursor();
+    this.follow = emptyFollow();
     this.heardRaw = '';
     this.releaseMic();
     if (!this.enabled) {
@@ -137,10 +152,11 @@ export class VoiceInput {
   }
 
   private halt(): void {
+    this.digits.stop();
     this.listening = false;
     this.session += 1;
     this.target = null;
-    this.cursor = emptySpeechCursor();
+    this.follow = emptyFollow();
     this.heardRaw = '';
     this.downloadAbort?.abort();
     this.releaseMic();
@@ -276,13 +292,17 @@ export class VoiceInput {
   private onTranscript(text: string, phase: 'partial' | 'final'): void {
     if (!this.listening || this.target === null) return;
     this.heardRaw = text;
-    const step = stepSpeech(this.cursor, text, this.target, phase, performance.now());
-    this.cursor = step.cursor;
-    if (step.matched && this.target !== null) {
-      this.onMatch(this.target);
-      return;
-    }
-    this.publish(this.listeningSnapshot(step.heard));
+    const step = followSpeech(this.follow, text, this.target, phase, performance.now());
+    this.follow = step.follow;
+    if (step.value !== null) this.digits.offer(step.value);
+    else if (step.disarm) this.digits.stop();
+    this.publish(this.listeningSnapshot(canonicalTranscript(text)));
+  }
+
+  private commitSpoken(value: number): void {
+    if (!this.listening || this.target !== value) return;
+    this.follow = commitFollow(this.follow, this.target, performance.now());
+    this.onAccept(value);
   }
 
   private listeningSnapshot(heard: string): VoiceSnapshot {

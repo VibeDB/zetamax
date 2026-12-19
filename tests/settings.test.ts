@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cloneSettings, defaultSettings, PRESETS, settingsError } from '../src/settings';
+import { cloneSettings, combinationLabel, defaultSettings, PRESETS, settingsError } from '../src/settings';
 
 describe('presets', () => {
   it('uses Zetamac ranges with the left value as divisor and subtrahend', () => {
@@ -45,6 +45,26 @@ describe('presets', () => {
       rightMin: 100,
       rightMax: 999,
     });
+  });
+});
+
+describe('combinationLabel', () => {
+  it('keeps the preset name for a default 2-minute run and adds duration on other session rows', () => {
+    expect(combinationLabel(defaultSettings())).toBe('Zetamac');
+    expect(combinationLabel({ ...defaultSettings(), durationSec: 60 })).toBe('Zetamac · 60s');
+    expect(combinationLabel({ ...defaultSettings(), durationSec: null })).toBe('Zetamac · ∞');
+  });
+
+  it('omits duration when labeling a history series', () => {
+    expect(combinationLabel(defaultSettings(), false)).toBe('Zetamac');
+    expect(combinationLabel({ ...defaultSettings(), durationSec: 30 }, false)).toBe('Zetamac');
+    expect(combinationLabel({ ...defaultSettings(), durationSec: null }, false)).toBe('Zetamac');
+    const custom = cloneSettings(defaultSettings());
+    custom.durationSec = 60;
+    custom.standard.enabled.mul = false;
+    custom.standard.enabled.div = false;
+    expect(combinationLabel(custom, false)).not.toMatch(/60s|∞/);
+    expect(combinationLabel(custom)).toContain('60s');
   });
 });
 

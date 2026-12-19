@@ -72,19 +72,19 @@ describe('ending a drill', () => {
 });
 
 describe('unlimited history', () => {
-  it('leaves unlimited sessions out of timed score series and labels them with elapsed time', () => {
+  it('plots unlimited sessions on the same 2-minute pace series and labels them with elapsed time', () => {
     const timed = session({ id: 'timed', durationSec: 120 });
     const unlimited = session({
       id: 'open',
       durationSec: null,
-      elapsedMs: 125000,
+      elapsedMs: 200000,
       completed: true,
     });
     const series = scoreSeries([timed, unlimited]);
     expect(series).toHaveLength(1);
     expect(series[0]?.label).toBe('Zetamac');
-    expect(series[0]?.points.map((point) => point.score)).toEqual([1]);
-    expect(sessionScoreText(unlimited)).toBe('1 · 2:05');
+    expect(series[0]?.points.map((point) => point.score)).toEqual([1, 1 * (120_000 / 200_000)]);
+    expect(sessionScoreText(unlimited)).toBe('1 · 3:20 (0.6 / 2 min)');
     expect(sessionScoreText(timed)).toBe('1');
   });
 });

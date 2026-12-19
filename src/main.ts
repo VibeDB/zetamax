@@ -68,7 +68,7 @@ const voiceInput = must<HTMLInputElement>('voice-enabled');
 const voiceSetupStatus = must('voice-setup-status');
 const startButton = must<HTMLButtonElement>('start');
 const openHistoryButton = must<HTMLButtonElement>('open-history');
-const playMain = must('play-main');
+const playBand = must('play-band');
 const equation = must('equation');
 const problemEl = must('problem');
 const answerInput = must<HTMLInputElement>('answer');
@@ -360,8 +360,8 @@ function renderLive(): void {
 }
 
 function fitEquation(): void {
-  const style = getComputedStyle(playMain);
-  const available = playMain.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const style = getComputedStyle(playBand);
+  const available = playBand.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   if (available <= 0) return;
   let px = 72;
   equation.style.fontSize = `${px}px`;

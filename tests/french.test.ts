@@ -9,7 +9,7 @@ import {
   sealSpeech,
   stepSpeech,
 } from '../src/french';
-import { FRENCH_GRAMMAR_MAX, frenchNumberGrammar, frenchNumberPhrases } from '../src/french-grammar';
+import { frenchNumberGrammar, frenchNumberPhrases } from '../src/french-grammar';
 import { mulberry32 } from '../src/rng';
 
 function parse(text: string): number | null {
@@ -202,30 +202,46 @@ describe('French number grammar', () => {
   it('keeps every phrase inside the parser', () => {
     const phrases = frenchNumberPhrases();
     expect(phrases.length).toBeGreaterThan(100);
+    expect(phrases.length).toBeLessThan(500);
     const grammar = JSON.parse(frenchNumberGrammar()) as string[];
     expect(grammar).toEqual(phrases);
     for (const phrase of phrases) {
-      if (phrase === '[unk]') continue;
       expect(parse(phrase), phrase).not.toBeNull();
     }
     expect(phrases).toContain('soixante-dix');
     expect(phrases).toContain('soixante et onze');
     expect(phrases).toContain('quatre-vingts');
     expect(phrases).toContain('quatre-vingt-douze');
+    expect(phrases).toContain('quatre-vingt-quatorze');
     expect(phrases).toContain('mille');
-    expect(phrases).toContain('[unk]');
+    expect(phrases).not.toContain('[unk]');
     expect(phrases).not.toContain('quatre-cents');
     expect(phrases).not.toContain('huitante');
     expect(phrases).toContain('quatre cents');
-    expect(phrases).toContain('trois cent quatre-vingt-dix-neuf');
     expect(phrases).toContain('cent quatre-vingt-dix-neuf');
-    expect(phrases).toContain('deux cent un');
+    expect(phrases).toContain('cent onze');
+    expect(phrases).toContain('deux cent');
+    expect(phrases).toContain('trois cent');
+    expect(phrases).toContain('mille un');
+    expect(phrases).toContain('mille vingt');
+    expect(phrases).not.toContain('trois cent quatre-vingt-dix-neuf');
     expect(phrases).not.toContain('trois-cent-quatre-vingt-dix-neuf');
     expect(phrases).not.toContain('cent-quatre-vingt-dix-neuf');
     expect(parse('soixante-dix')).toBe(70);
     expect(parse('quatre-vingt-douze')).toBe(92);
+    expect(parse('quatre-vingt-quatorze')).toBe(94);
     expect(parse('trois cent quatre-vingt-dix-neuf')).toBe(399);
-    for (let value = 0; value <= FRENCH_GRAMMAR_MAX; value += 1) {
+    expect(parse('deux cent un')).toBe(201);
+    expect(parse('cent onze')).toBe(111);
+    for (let value = 0; value <= 99; value += 1) {
+      const spoken = formatFrenchNumber(value).replace(/-/g, ' ');
+      expect(phrases, spoken).toContain(spoken);
+    }
+    for (let value = 100; value <= 199; value += 1) {
+      const spoken = formatFrenchNumber(value).replace(/-/g, ' ');
+      expect(phrases, spoken).toContain(spoken);
+    }
+    for (let value = 1000; value <= 1020; value += 1) {
       const spoken = formatFrenchNumber(value).replace(/-/g, ' ');
       expect(phrases, spoken).toContain(spoken);
     }
@@ -254,6 +270,13 @@ describe('spoken answer matching', () => {
     const extended = stepSpeech(repeat.cursor, 'quarante deux sept', 7, 'partial', 40);
     expect(extended.matched).toBe(true);
     expect(extended.heard).toContain('sept');
+  });
+
+  it('reads a new phrase on the next question when the previous partial never finalized', () => {
+    const previous = { taken: 'sept', suppressText: '', suppressUntil: 0 };
+    const next = stepSpeech(previous, 'quinze', 15, 'partial', 40);
+    expect(next.value).toBe(15);
+    expect(next.matched).toBe(true);
   });
 
   it('reads a new compound in full when it starts with the previous answer', () => {

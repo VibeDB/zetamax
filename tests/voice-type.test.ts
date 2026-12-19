@@ -9,6 +9,7 @@ import {
   SpokenDigits,
   VOICE_CORRECT_MS,
   VOICE_DIGIT_MS,
+  VOICE_PARTIAL_MS,
   VOICE_SETTLE_MS,
 } from '../src/voice-type';
 import type { AnswerTone, SpeechFollow } from '../src/voice-type';
@@ -231,6 +232,8 @@ describe('spoken answer follow-up', () => {
     );
     const gate = new PartialSpeech(
       (value) => digits.offer(value),
+      (fn, ms) => time.schedule(fn, ms),
+      (id) => time.cancel(id),
       () => digits.abandon(),
     );
     return {
@@ -255,7 +258,10 @@ describe('spoken answer follow-up', () => {
       digits,
       time,
       hear(raw, phase = 'partial') {
-        if (phase === 'partial' && !canonicalTranscript(raw)) return;
+        if (phase === 'partial' && !canonicalTranscript(raw)) {
+          gate.pause();
+          return;
+        }
         const step = followSpeech(state.follow, raw, state.target, phase, time.now);
         state.follow = step.follow;
         if (step.value !== null) gate.submit(step.value, step.follow.anchor, phase);
@@ -298,16 +304,25 @@ describe('spoken answer follow-up', () => {
     expect(run.rejected).toEqual([42]);
   });
 
-  it('accepts a growable prefix only after the recognizer finishes the utterance', () => {
+  it('accepts the prefix once the pause elapses without a longer number', () => {
     const run = session(40);
     run.hear('quarante');
+    run.time.advance(VOICE_PARTIAL_MS - 1);
     run.hear('quarante');
-    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_CORRECT_MS);
+    expect(run.painted).toEqual([]);
+    run.time.advance(1 + VOICE_DIGIT_MS * 2 + VOICE_CORRECT_MS);
+    expect(run.accepted).toEqual([40]);
+  });
+
+  it('types a growable one-word answer after the partial settles, without a final result', () => {
+    const run = session(7);
+    run.hear('sept');
+    run.time.advance(VOICE_PARTIAL_MS - 1);
     expect(run.painted).toEqual([]);
     expect(run.accepted).toEqual([]);
-    run.hear('quarante', 'final');
-    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_CORRECT_MS);
-    expect(run.accepted).toEqual([40]);
+    run.time.advance(1 + VOICE_DIGIT_MS + VOICE_CORRECT_MS);
+    expect(run.painted.at(-1)).toBe('7');
+    expect(run.accepted).toEqual([7]);
   });
 
   it('cancels a prefix that stopped being a complete number', () => {
@@ -316,7 +331,7 @@ describe('spoken answer follow-up', () => {
     run.time.advance(VOICE_DIGIT_MS * 2);
     expect(run.painted).toEqual([]);
     run.hear('vingt et');
-    run.time.advance(1000);
+    run.time.advance(VOICE_PARTIAL_MS + 1000);
     expect(run.accepted).toEqual([]);
     expect(run.rejected).toEqual([]);
     run.hear('vingt et un');
@@ -405,11 +420,9 @@ describe('spoken answer follow-up', () => {
     run.hear('quatre');
     expect(run.tone).toBe('none');
     expect(run.accepted).toEqual([]);
-    run.time.advance(1000);
+    run.time.advance(VOICE_PARTIAL_MS - 1);
     expect(run.accepted).toEqual([]);
-    expect(run.painted.at(-1)).toBe('');
-    run.hear('quatre', 'final');
-    run.time.advance(VOICE_DIGIT_MS);
+    run.time.advance(1 + VOICE_DIGIT_MS);
     expect(run.painted.at(-1)).toBe('4');
     expect(run.tone).toBe('correct');
     run.time.advance(VOICE_CORRECT_MS - 1);
@@ -450,8 +463,10 @@ describe('spoken answer follow-up', () => {
     expect(run.painted.at(-1)).toBe('');
     expect(run.painted).not.toContain('200');
 
-    run.hear('deux cents', 'final');
-    run.time.advance(VOICE_DIGIT_MS * 3 + VOICE_CORRECT_MS);
+    run.time.advance(VOICE_PARTIAL_MS - 1);
+    expect(run.accepted).toEqual([]);
+    expect(run.rejected).toEqual([]);
+    run.time.advance(1 + VOICE_DIGIT_MS * 3 + VOICE_CORRECT_MS);
     expect(run.painted).toContain('200');
     expect(run.accepted).toEqual([200]);
     expect(run.tone).toBe('none');
@@ -487,7 +502,8 @@ describe('spoken answer follow-up', () => {
     expect(run.accepted).toEqual([]);
     expect(run.tone).toBe('none');
 
-    run.hear('sept', 'final');
+    run.hear('sept');
+    run.time.advance(VOICE_PARTIAL_MS);
     run.time.advance(VOICE_DIGIT_MS);
     expect(run.painted.at(-1)).toBe('7');
     expect(run.tone).toBe('correct');
@@ -521,7 +537,7 @@ describe('spoken answer follow-up', () => {
   it('types cent onze once and never writes 100', () => {
     const run = session(111);
     run.hear('cent');
-    run.time.advance(250);
+    run.time.advance(VOICE_PARTIAL_MS - 50);
     expect(run.painted).toEqual([]);
     run.hear('cent onze');
     run.time.advance(VOICE_DIGIT_MS * 3 + VOICE_CORRECT_MS);
@@ -532,14 +548,14 @@ describe('spoken answer follow-up', () => {
     expect(run.rejected).toEqual([]);
   });
 
-  it('holds a partial that can still grow until the final result', () => {
+  it('waits out a partial that can still grow, and does not restart when it repeats', () => {
     const run = session(100);
     run.hear('cent');
+    run.time.advance(VOICE_PARTIAL_MS - 1);
     run.hear('cent');
-    run.time.advance(1000);
     expect(run.painted).toEqual([]);
     expect(run.rejected).toEqual([]);
-    run.hear('cent', 'final');
+    run.time.advance(1);
     expect(run.painted).toEqual(['']);
     run.time.advance(VOICE_DIGIT_MS);
     expect(run.painted.at(-1)).toBe('1');
@@ -602,7 +618,7 @@ describe('spoken answer follow-up', () => {
     stopped.time.advance(VOICE_DIGIT_MS * 2);
     expect(stopped.tone).toBe('correct');
     stopped.halt();
-    stopped.time.advance(VOICE_CORRECT_MS + 1000);
+    stopped.time.advance(VOICE_CORRECT_MS + VOICE_PARTIAL_MS);
     expect(stopped.accepted).toEqual([]);
     expect(stopped.tone).toBe('none');
     expect(stopped.time.pending()).toBe(0);
@@ -612,7 +628,7 @@ describe('spoken answer follow-up', () => {
     const run = session(111);
     run.hear('cent');
     run.holdKeyboard('cent');
-    run.time.advance(VOICE_DIGIT_MS * 3 + VOICE_CORRECT_MS + 1000);
+    run.time.advance(VOICE_PARTIAL_MS + VOICE_DIGIT_MS * 3 + VOICE_CORRECT_MS);
     expect(run.painted).toEqual([]);
     expect(run.accepted).toEqual([]);
     expect(run.rejected).toEqual([]);
@@ -626,7 +642,7 @@ describe('spoken answer follow-up', () => {
     expect(run.painted).toEqual([]);
     expect(run.rejected).toEqual([]);
     run.hear('');
-    run.time.advance(250);
+    run.time.advance(VOICE_PARTIAL_MS + 250);
     expect(run.painted).toEqual([]);
     run.hear('quatre-vingts', 'final');
     run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_CORRECT_MS);
@@ -653,7 +669,7 @@ describe('spoken answer follow-up', () => {
     run.time.advance(250);
     expect(run.painted).toEqual([]);
     run.hear('trois cent');
-    run.time.advance(700);
+    run.time.advance(VOICE_PARTIAL_MS - 50);
     expect(run.painted).toEqual([]);
     expect(run.rejected).toEqual([]);
     run.hear('trois cent quatre-vingt-dix-neuf');
@@ -662,6 +678,18 @@ describe('spoken answer follow-up', () => {
     expect(run.painted).not.toContain('199');
     expect(run.painted.at(-1)).toBe('399');
     expect(run.accepted).toEqual([399]);
+    expect(run.rejected).toEqual([]);
+  });
+
+  it('types the first spoken answer on the next question without a repeat', () => {
+    const run = session(7);
+    run.hear('sept');
+    run.time.advance(VOICE_PARTIAL_MS + VOICE_DIGIT_MS + VOICE_CORRECT_MS);
+    expect(run.accepted).toEqual([7]);
+    run.target = 15;
+    run.hear('quinze');
+    run.time.advance(VOICE_DIGIT_MS * 2 + VOICE_CORRECT_MS);
+    expect(run.accepted).toEqual([7, 15]);
     expect(run.rejected).toEqual([]);
   });
 
@@ -684,13 +712,14 @@ describe('spoken answer follow-up', () => {
       { target: 71, steps: [['soixante', 'partial'], ['soixante et', 'partial'], ['soixante et onze', 'partial']] },
       { target: 90, steps: [['quatre', 'partial'], ['quatre-vingt', 'partial'], ['quatre-vingt-dix', 'final']] },
       { target: 201, steps: [['deux', 'partial'], ['deux cent', 'partial'], ['deux cent un', 'partial']] },
+      { target: 94, steps: [['quatre', 'partial'], ['', 'partial'], ['quatre-vingt-quatorze', 'partial']] },
       { target: 1000, steps: [['mille', 'final']] },
     ];
     for (const item of cases) {
       const run = session(item.target);
       for (const [text, phase] of item.steps) run.hear(text, phase);
       const digits = String(item.target).length;
-      run.time.advance(VOICE_DIGIT_MS * digits + VOICE_CORRECT_MS);
+      run.time.advance(VOICE_PARTIAL_MS + VOICE_DIGIT_MS * digits + VOICE_CORRECT_MS);
       expect(run.accepted, String(item.target)).toEqual([item.target]);
       expect(run.rejected, String(item.target)).toEqual([]);
     }

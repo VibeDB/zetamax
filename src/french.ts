@@ -255,8 +255,13 @@ export function stepSpeech(
   }
 
   if (cursor.taken) {
-    if (phase === 'final') return finish(heard, false, now, null);
-    return { cursor, matched: false, heard, value: null };
+    // A later question can start a new phrase while the previous partial is
+    // still marked taken, especially when Vosk never emits a final result.
+    const next = parseFrenchNumber(heard);
+    const nextMatched = next === target;
+    if (phase === 'final') return finish(heard, nextMatched, now, next);
+    if (nextMatched) return { cursor: { taken: heard, suppressText: '', suppressUntil: 0 }, matched: true, heard, value: next };
+    return { cursor: next === null ? cursor : emptySpeechCursor(), matched: false, heard, value: next };
   }
 
   const value = parseFrenchNumber(heard);

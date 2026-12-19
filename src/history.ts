@@ -1,5 +1,6 @@
 import { formatClock } from './format';
-import { combinationLabel, isSettings, stableSettingsJson } from './settings';
+import { formatTwoMinuteAverage, twoMinuteAverage } from './recap';
+import { combinationLabel, drillSettingsJson, isSettings, stableSettingsJson } from './settings';
 import type { QuestionRecord, SessionRecord } from './types';
 import { OP_LABEL } from './types';
 
@@ -82,6 +83,7 @@ export function saveHistory(storage: Pick<Storage, 'setItem'>, sessions: Session
 export interface ScorePoint {
   t: number;
   score: number;
+  title: string;
 }
 
 export interface ScoreSeries {
@@ -92,19 +94,19 @@ export interface ScoreSeries {
 
 export function scoreSeries(sessions: SessionRecord[]): ScoreSeries[] {
   const groups = new Map<string, ScoreSeries>();
-  const finished = sessions
-    .filter((session) => session.completed && session.settings.durationSec !== null)
-    .slice()
-    .sort((a, b) => a.date.localeCompare(b.date));
-  for (const session of finished) {
-    const key = stableSettingsJson(session.settings);
+  const ordered = sessions.slice().sort((a, b) => a.date.localeCompare(b.date));
+  for (const session of ordered) {
+    const pace = twoMinuteAverage(session.score, session.elapsedMs);
+    const title = formatTwoMinuteAverage(session.score, session.elapsedMs);
+    if (pace === null || title === null) continue;
+    const key = drillSettingsJson(session.settings);
     let series = groups.get(key);
     if (!series) {
-      series = { key, label: combinationLabel(session.settings), points: [] };
+      series = { key, label: combinationLabel(session.settings, false), points: [] };
       groups.set(key, series);
     }
     const t = Date.parse(session.date);
-    series.points.push({ t: Number.isNaN(t) ? 0 : t, score: session.score });
+    series.points.push({ t: Number.isNaN(t) ? 0 : t, score: pace, title });
   }
   return [...groups.values()].sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -137,11 +139,15 @@ export function slowestOperations(sessions: SessionRecord[]): OperationAverage[]
 }
 
 export function sessionScoreText(session: Pick<SessionRecord, 'score' | 'completed' | 'elapsedMs' | 'settings'>): string {
-  if (session.settings.durationSec === null) {
-    const elapsed = formatClock(session.elapsedMs);
-    return session.completed ? `${session.score} · ${elapsed}` : `${session.score} · ${elapsed} partial`;
-  }
-  return session.completed ? String(session.score) : `${session.score} partial`;
+  const raw =
+    session.settings.durationSec === null
+      ? `${session.score} · ${formatClock(session.elapsedMs)}${session.completed ? '' : ' partial'}`
+      : session.completed
+        ? String(session.score)
+        : `${session.score} partial`;
+  const pace = formatTwoMinuteAverage(session.score, session.elapsedMs);
+  if (pace === null || pace === `${session.score} / 2 min`) return raw;
+  return `${raw} (${pace})`;
 }
 
 function parseSession(value: unknown): SessionRecord {

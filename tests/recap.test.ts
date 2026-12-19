@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drillRecap, formatTwoMinuteAverage, twoMinuteAverage } from '../src/recap';
+import { drillRecap, formatPaceValue, formatTwoMinuteAverage, twoMinuteAverage } from '../src/recap';
 import type { QuestionRecord } from '../src/types';
 
 function question(partial: Partial<QuestionRecord> & Pick<QuestionRecord, 'problem' | 'timeMs'>): QuestionRecord {
@@ -123,5 +123,12 @@ describe('twoMinuteAverage', () => {
     expect(twoMinuteAverage(12, -1)).toBeNull();
     expect(formatTwoMinuteAverage(12, 0)).toBeNull();
     expect(formatTwoMinuteAverage(0, 0)).toBeNull();
+  });
+
+  it('formats pace values without floating-point tails', () => {
+    expect(formatPaceValue(54)).toBe('54');
+    expect(formatPaceValue(0)).toBe('0');
+    expect(formatPaceValue(0.5)).toBe('0.5');
+    expect(formatPaceValue(20 * (120_000 / 45_000))).toBe('53.3');
   });
 });

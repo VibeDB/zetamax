@@ -1,5 +1,6 @@
 import { formatSeconds } from './format';
 import type { OperationAverage, ScoreSeries } from './history';
+import { formatPaceValue } from './recap';
 
 const COLORS = ['#1e3a5f', '#8c4a32', '#2f6f5e', '#6b4c7a', '#8a6a2f', '#3f5f8a'];
 
@@ -8,7 +9,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 export function renderScoreChart(host: HTMLElement, series: ScoreSeries[]): void {
   host.replaceChildren();
   if (series.length === 0) {
-    host.append(note('Finish a timed session to see scores over time.'));
+    host.append(note('Finish a session to see 2-minute pace over time.'));
     return;
   }
 
@@ -29,7 +30,7 @@ export function renderScoreChart(host: HTMLElement, series: ScoreSeries[]): void
   const svg = svgEl('svg', {
     viewBox: `0 0 ${width} ${height}`,
     role: 'img',
-    'aria-label': 'Scores over time for each setup',
+    'aria-label': '2-minute pace over time for each setup',
   });
 
   for (let value = 0; value <= max + step / 10; value += step) {
@@ -50,7 +51,7 @@ export function renderScoreChart(host: HTMLElement, series: ScoreSeries[]): void
       fill: '#6d675f',
       'font-size': '12',
     });
-    label.textContent = String(Math.round(value));
+    label.textContent = formatPaceValue(value);
     svg.append(label);
   }
 
@@ -59,7 +60,7 @@ export function renderScoreChart(host: HTMLElement, series: ScoreSeries[]): void
     const coords = item.points.map((point, pointIndex) => {
       const x = pad.left + xAt(point.t, pointIndex, item.points.length, minT, maxT, innerW);
       const y = pad.top + innerH - (point.score / max) * innerH;
-      return { x, y };
+      return { x, y, title: point.title };
     });
     if (coords.length > 1) {
       svg.append(
@@ -72,14 +73,16 @@ export function renderScoreChart(host: HTMLElement, series: ScoreSeries[]): void
       );
     }
     for (const coord of coords) {
-      svg.append(
-        svgEl('circle', {
-          cx: String(coord.x),
-          cy: String(coord.y),
-          r: '3.5',
-          fill: color,
-        }),
-      );
+      const mark = svgEl('circle', {
+        cx: String(coord.x),
+        cy: String(coord.y),
+        r: '3.5',
+        fill: color,
+      });
+      const tip = svgEl('title', {});
+      tip.textContent = coord.title;
+      mark.append(tip);
+      svg.append(mark);
     }
   });
 
@@ -180,6 +183,7 @@ export function renderBarChart(host: HTMLElement, rows: OperationAverage[]): voi
 }
 
 function axisMax(maxScore: number): { max: number; step: number } {
+  if (!Number.isFinite(maxScore) || maxScore <= 0) return { max: 1, step: 1 };
   if (maxScore <= 5) return { max: Math.max(maxScore, 1), step: 1 };
   const rough = maxScore / 4;
   const pow = 10 ** Math.floor(Math.log10(rough));

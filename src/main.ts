@@ -365,7 +365,7 @@ function fitEquation(): void {
   if (available <= 0) return;
   let px = 72;
   equation.style.fontSize = `${px}px`;
-  while (px > 18 && equation.scrollWidth > available) {
+  while (px > 10 && equation.scrollWidth > available) {
     px -= 2;
     equation.style.fontSize = `${px}px`;
   }
@@ -740,7 +740,7 @@ function placeCaret(): void {
     answerInput.selectionDirection === 'backward'
       ? (answerInput.selectionStart ?? 0)
       : (answerInput.selectionEnd ?? length);
-  answerInput.style.width = `${Math.max(textCh(value), 1)}ch`;
+  answerInput.style.width = `calc(${Math.max(textCh(value), 7)}ch + 2px)`;
   answerCaret.style.transform = `translateX(${textCh(value.slice(0, index))}ch)`;
 }
 

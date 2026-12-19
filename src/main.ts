@@ -12,7 +12,7 @@ import {
   sessionScoreText,
   slowestOperations,
 } from './history';
-import { drillRecap } from './recap';
+import { drillRecap, formatTwoMinuteAverage } from './recap';
 import { generateStandard } from './standard';
 import {
   cloneSettings,
@@ -81,6 +81,7 @@ const scoreEl = must('score');
 const timerEl = must('timer');
 const endScore = must('end-score');
 const endDetail = must('end-detail');
+const endPace = must('end-pace');
 const endOps = must('end-ops');
 const endSlow = must('end-slow');
 const againButton = must<HTMLButtonElement>('again');
@@ -376,6 +377,9 @@ function renderEnd(session: SessionRecord): void {
   endScore.textContent = String(recap.score);
   endOps.replaceChildren();
   endSlow.replaceChildren();
+  const pace = formatTwoMinuteAverage(session.score, session.elapsedMs);
+  endPace.hidden = pace === null;
+  endPace.textContent = pace ?? '';
   if (recap.score === 0) {
     endDetail.textContent = emptyDetail(session);
     return;

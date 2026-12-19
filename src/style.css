@@ -424,8 +424,13 @@ input.answer:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.end-detail {
+.end-detail,
+.end-pace {
   color: var(--muted);
+}
+
+.end-pace {
+  font-variant-numeric: tabular-nums;
 }
 
 .end-ops {

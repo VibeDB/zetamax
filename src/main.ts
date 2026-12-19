@@ -363,8 +363,8 @@ function fitEquation(): void {
   const style = getComputedStyle(playBand);
   const available = playBand.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   if (available <= 0) return;
-  let px = 72;
-  equation.style.fontSize = `${px}px`;
+  equation.style.fontSize = '';
+  let px = parseFloat(getComputedStyle(equation).fontSize);
   while (px > 10 && equation.scrollWidth > available) {
     px -= 2;
     equation.style.fontSize = `${px}px`;

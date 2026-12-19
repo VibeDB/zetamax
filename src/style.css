@@ -106,7 +106,7 @@ select {
 }
 
 .sheet {
-  max-width: 46rem;
+  max-width: 52rem;
   margin: 0 auto;
   padding: 2.5rem 1.5rem 3rem;
 }
@@ -198,10 +198,18 @@ legend,
   gap: 0.35rem;
 }
 
+.op-symbol,
+.range-role {
+  color: var(--muted);
+}
+
 .op-symbol {
   width: 1rem;
   text-align: center;
-  color: var(--muted);
+}
+
+.range-role {
+  font-size: 0.82rem;
 }
 
 .chain-grid {
@@ -332,7 +340,7 @@ kbd {
   font-family: Georgia, "Iowan Old Style", Palatino, "Palatino Linotype", serif;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  font-size: 4.5rem;
+  font-size: 2.25rem;
 }
 
 .answer-slot {
@@ -569,5 +577,11 @@ summary {
   .play-band {
     padding-left: 0.75rem;
     padding-right: 0.75rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .equation {
+    font-size: 1.75rem;
   }
 }

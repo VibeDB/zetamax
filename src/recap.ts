@@ -69,3 +69,24 @@ export function drillRecap(questions: readonly QuestionRecord[], limit = RECAP_L
     }));
   return { score, averageMs, operations, slowest };
 }
+
+const TWO_MINUTES_MS = 120_000;
+
+/**
+ * Equivalent 2-minute Zetamac score at this drill's pace.
+ * Null when no time elapsed, so the recap can omit the figure.
+ */
+export function twoMinuteAverage(score: number, elapsedMs: number): number | null {
+  if (!Number.isFinite(score) || !Number.isFinite(elapsedMs) || elapsedMs <= 0) return null;
+  if (score === 0) return 0;
+  return score * (TWO_MINUTES_MS / elapsedMs);
+}
+
+/** Recap label such as `54 / 2 min` or `54.5 / 2 min`. Null when the average cannot be computed. */
+export function formatTwoMinuteAverage(score: number, elapsedMs: number): string | null {
+  const average = twoMinuteAverage(score, elapsedMs);
+  if (average === null) return null;
+  const rounded = Math.round(average * 10) / 10;
+  const value = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  return `${value} / 2 min`;
+}

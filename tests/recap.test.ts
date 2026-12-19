@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drillRecap } from '../src/recap';
+import { drillRecap, formatTwoMinuteAverage, twoMinuteAverage } from '../src/recap';
 import type { QuestionRecord } from '../src/types';
 
 function question(partial: Partial<QuestionRecord> & Pick<QuestionRecord, 'problem' | 'timeMs'>): QuestionRecord {
@@ -84,5 +84,44 @@ describe('drillRecap', () => {
     const snapshot = questions.map((item) => ({ ...item }));
     drillRecap(questions);
     expect(questions).toEqual(snapshot);
+  });
+});
+
+describe('twoMinuteAverage', () => {
+  it('matches the session score on a completed 2-minute drill', () => {
+    expect(twoMinuteAverage(54, 120_000)).toBe(54);
+    expect(formatTwoMinuteAverage(54, 120_000)).toBe('54 / 2 min');
+  });
+
+  it('scales shorter and longer drills to a 2-minute pace', () => {
+    expect(twoMinuteAverage(20, 30_000)).toBe(80);
+    expect(twoMinuteAverage(27, 60_000)).toBe(54);
+    expect(twoMinuteAverage(90, 180_000)).toBe(60);
+    expect(twoMinuteAverage(150, 300_000)).toBe(60);
+    expect(twoMinuteAverage(300, 600_000)).toBe(60);
+    expect(formatTwoMinuteAverage(20, 30_000)).toBe('80 / 2 min');
+    expect(formatTwoMinuteAverage(90, 180_000)).toBe('60 / 2 min');
+  });
+
+  it('uses elapsed time for unlimited and Esc-stopped drills', () => {
+    expect(twoMinuteAverage(80, 200_000)).toBe(48);
+    expect(twoMinuteAverage(20, 45_000)).toBeCloseTo(53.333, 3);
+    expect(formatTwoMinuteAverage(80, 200_000)).toBe('48 / 2 min');
+    expect(formatTwoMinuteAverage(20, 45_000)).toBe('53.3 / 2 min');
+  });
+
+  it('prefers elapsed milliseconds over whole seconds', () => {
+    expect(twoMinuteAverage(10, 30_500)).toBeCloseTo(10 * (120_000 / 30_500), 10);
+    expect(twoMinuteAverage(10, 30_500)).not.toBe(twoMinuteAverage(10, 30_000));
+  });
+
+  it('returns 0 for a scoreless drill and omits the figure when no time elapsed', () => {
+    expect(twoMinuteAverage(0, 120_000)).toBe(0);
+    expect(formatTwoMinuteAverage(0, 45_000)).toBe('0 / 2 min');
+    expect(twoMinuteAverage(12, 0)).toBeNull();
+    expect(twoMinuteAverage(0, 0)).toBeNull();
+    expect(twoMinuteAverage(12, -1)).toBeNull();
+    expect(formatTwoMinuteAverage(12, 0)).toBeNull();
+    expect(formatTwoMinuteAverage(0, 0)).toBeNull();
   });
 });

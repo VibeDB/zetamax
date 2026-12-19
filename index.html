@@ -51,8 +51,8 @@
           <fieldset id="standard-fields">
             <legend>Operations</legend>
             <p class="note">
-              Subtraction ranges are the two positive parts, so the answer is never negative. Division ranges are the
-              two factors, so the answer is always a whole number.
+              Subtraction ranges are the number subtracted and the answer, so the answer is never negative. Division
+              ranges are the divisor and the quotient, so the answer is always a whole number.
             </p>
             <div class="op-row" data-op="add">
               <label class="check"><input type="checkbox" data-field="enabled" /> Addition</label>
@@ -69,13 +69,14 @@
             <div class="op-row" data-op="sub">
               <label class="check"><input type="checkbox" data-field="enabled" /> Subtraction</label>
               <div class="range">
-                <input type="number" data-field="leftMin" min="0" max="99999" aria-label="Subtraction left minimum" />
+                <span class="range-role">Subtract</span>
+                <input type="number" data-field="leftMin" min="0" max="99999" aria-label="Subtraction subtrahend minimum" />
                 <span>to</span>
-                <input type="number" data-field="leftMax" min="0" max="99999" aria-label="Subtraction left maximum" />
-                <span class="op-symbol">−</span>
-                <input type="number" data-field="rightMin" min="0" max="99999" aria-label="Subtraction right minimum" />
+                <input type="number" data-field="leftMax" min="0" max="99999" aria-label="Subtraction subtrahend maximum" />
+                <span class="range-role">answer</span>
+                <input type="number" data-field="rightMin" min="0" max="99999" aria-label="Subtraction answer minimum" />
                 <span>to</span>
-                <input type="number" data-field="rightMax" min="0" max="99999" aria-label="Subtraction right maximum" />
+                <input type="number" data-field="rightMax" min="0" max="99999" aria-label="Subtraction answer maximum" />
               </div>
             </div>
             <div class="op-row" data-op="mul">
@@ -93,13 +94,14 @@
             <div class="op-row" data-op="div">
               <label class="check"><input type="checkbox" data-field="enabled" /> Division</label>
               <div class="range">
-                <input type="number" data-field="leftMin" min="0" max="99999" aria-label="Division left minimum" />
+                <span class="range-role">Divide by</span>
+                <input type="number" data-field="leftMin" min="0" max="99999" aria-label="Division divisor minimum" />
                 <span>to</span>
-                <input type="number" data-field="leftMax" min="0" max="99999" aria-label="Division left maximum" />
-                <span class="op-symbol">÷</span>
-                <input type="number" data-field="rightMin" min="0" max="99999" aria-label="Division right minimum" />
+                <input type="number" data-field="leftMax" min="0" max="99999" aria-label="Division divisor maximum" />
+                <span class="range-role">quotient</span>
+                <input type="number" data-field="rightMin" min="0" max="99999" aria-label="Division quotient minimum" />
                 <span>to</span>
-                <input type="number" data-field="rightMax" min="0" max="99999" aria-label="Division right maximum" />
+                <input type="number" data-field="rightMax" min="0" max="99999" aria-label="Division quotient maximum" />
               </div>
             </div>
           </fieldset>

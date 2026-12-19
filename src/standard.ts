@@ -22,9 +22,9 @@ function rangeOf(config: StandardConfig, operation: Operation): RangePair {
 
 /**
  * One Zetamac-style problem.
- * Subtraction is the inverse of an addition in the subtraction ranges, so the
- * answer is never negative. Division is the inverse of a multiplication in the
- * division ranges, so the answer is always a whole number.
+ * Subtraction is (left + right) − left, so the answer is the right-range value
+ * and is never negative. Division is (left × right) ÷ left, so the divisor is
+ * the left-range value and the answer is always a whole-number quotient.
  */
 export function generateStandard(config: StandardConfig, rng: Rng): StandardProblem {
   const enabled = OPERATIONS.filter((operation) => config.enabled[operation]);
@@ -62,46 +62,23 @@ function multiplication(range: RangePair, rng: Rng): StandardProblem {
 function subtraction(range: RangePair, rng: Rng): StandardProblem {
   const left = randInt(rng, range.leftMin, range.leftMax);
   const right = randInt(rng, range.rightMin, range.rightMax);
-  const minuend = left + right;
-  const subtractLeft = rng() < 0.5;
-  if (subtractLeft) {
-    return {
-      prompt: `${minuend} ${SYMBOL.sub} ${left}`,
-      answer: right,
-      operation: 'sub',
-    };
-  }
   return {
-    prompt: `${minuend} ${SYMBOL.sub} ${right}`,
-    answer: left,
+    prompt: `${left + right} ${SYMBOL.sub} ${left}`,
+    answer: right,
     operation: 'sub',
   };
 }
 
 function division(range: RangePair, rng: Rng): StandardProblem {
-  let left = randInt(rng, range.leftMin, range.leftMax);
-  let right = randInt(rng, range.rightMin, range.rightMax);
-  for (let attempt = 0; attempt < 20 && left === 0 && right === 0; attempt++) {
-    left = randInt(rng, range.leftMin, range.leftMax);
-    right = randInt(rng, range.rightMin, range.rightMax);
+  const divisorMin = Math.max(range.leftMin, 1);
+  if (divisorMin > range.leftMax) {
+    throw new Error('Division range is only zero');
   }
-  if (left === 0 && right === 0) {
-    if (range.leftMax > 0) left = Math.max(1, range.leftMin);
-    else if (range.rightMax > 0) right = Math.max(1, range.rightMin);
-    else throw new Error('Division range is only zero');
-  }
-
-  const divideByLeft = left !== 0 && (right === 0 || rng() < 0.5);
-  if (divideByLeft) {
-    return {
-      prompt: `${left * right} ${SYMBOL.div} ${left}`,
-      answer: right,
-      operation: 'div',
-    };
-  }
+  const divisor = randInt(rng, divisorMin, range.leftMax);
+  const quotient = randInt(rng, range.rightMin, range.rightMax);
   return {
-    prompt: `${left * right} ${SYMBOL.div} ${right}`,
-    answer: left,
+    prompt: `${divisor * quotient} ${SYMBOL.div} ${divisor}`,
+    answer: quotient,
     operation: 'div',
   };
 }

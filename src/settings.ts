@@ -69,7 +69,7 @@ export const PRESETS: Preset[] = [
         add: pair(2, 100, 2, 100),
         sub: pair(2, 100, 2, 100),
         mul: pair(100, 999, 10, 99),
-        div: pair(100, 999, 10, 99),
+        div: pair(10, 99, 100, 999),
       },
     }),
   },
@@ -165,8 +165,8 @@ export function settingsError(settings: Settings): string | null {
     if (!OPERATIONS.some((operation) => settings.standard.enabled[operation])) {
       return 'Choose at least one operation.';
     }
-    if (settings.standard.enabled.div && bothSidesZero(settings.standard.ranges.div)) {
-      return 'Division needs a non-zero factor.';
+    if (settings.standard.enabled.div && settings.standard.ranges.div.leftMax === 0) {
+      return 'Division needs a non-zero divisor.';
     }
   }
   const chain = settings.chain;
@@ -198,10 +198,6 @@ export function settingsError(settings: Settings): string | null {
     return 'Widen the range so subtraction stays non-negative.';
   }
   return null;
-}
-
-function bothSidesZero(range: RangePair): boolean {
-  return range.leftMax === 0 && range.rightMax === 0;
 }
 
 function rangeError(label: string, range: RangePair): string | null {

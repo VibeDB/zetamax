@@ -35,12 +35,8 @@ function assertSubtraction(problem: StandardProblem, range: RangePair): void {
   expect(problem.answer).toBe(minuend - subtrahend);
   expect(problem.answer).toBeGreaterThanOrEqual(0);
   expect(Number.isInteger(problem.answer)).toBe(true);
-  const matchesRanges =
-    (inRange(subtrahend, range.leftMin, range.leftMax) &&
-      inRange(problem.answer, range.rightMin, range.rightMax)) ||
-    (inRange(subtrahend, range.rightMin, range.rightMax) &&
-      inRange(problem.answer, range.leftMin, range.leftMax));
-  expect(matchesRanges).toBe(true);
+  expect(inRange(subtrahend, range.leftMin, range.leftMax)).toBe(true);
+  expect(inRange(problem.answer, range.rightMin, range.rightMax)).toBe(true);
   expect(minuend).toBe(subtrahend + problem.answer);
 }
 
@@ -53,12 +49,8 @@ function assertDivision(problem: StandardProblem, range: RangePair): void {
   expect(dividend % divisor).toBe(0);
   expect(problem.answer).toBe(dividend / divisor);
   expect(Number.isInteger(problem.answer)).toBe(true);
-  const matchesRanges =
-    (inRange(divisor, range.leftMin, range.leftMax) &&
-      inRange(problem.answer, range.rightMin, range.rightMax)) ||
-    (inRange(divisor, range.rightMin, range.rightMax) &&
-      inRange(problem.answer, range.leftMin, range.leftMax));
-  expect(matchesRanges).toBe(true);
+  expect(inRange(divisor, Math.max(range.leftMin, 1), range.leftMax)).toBe(true);
+  expect(inRange(problem.answer, range.rightMin, range.rightMax)).toBe(true);
   expect(dividend).toBe(divisor * problem.answer);
 }
 
@@ -119,39 +111,43 @@ describe('generateStandard', () => {
     }
   });
 
-  it('builds non-negative subtraction as the inverse of the configured ranges', () => {
+  it('subtracts the left range and keeps the right range as the answer', () => {
     const range: RangePair = { leftMin: 4, leftMax: 9, rightMin: 20, rightMax: 30 };
     const ranges = config().ranges;
     ranges.sub = range;
     const setup = config({ enabled: { add: false, sub: true, mul: false, div: false }, ranges });
-    const subtractLeft = generateStandard(setup, scripted([0, 0, 0]));
-    expect(subtractLeft.prompt).toBe(`24 ${SYMBOL.sub} 4`);
-    expect(subtractLeft.answer).toBe(20);
-    const subtractRight = generateStandard(setup, scripted([0, 0, 0.9]));
-    expect(subtractRight.prompt).toBe(`24 ${SYMBOL.sub} 20`);
-    expect(subtractRight.answer).toBe(4);
+    const low = generateStandard(setup, scripted([0, 0]));
+    expect(low.prompt).toBe(`24 ${SYMBOL.sub} 4`);
+    expect(low.answer).toBe(20);
+    const high = generateStandard(setup, scripted([0.999999999, 0.999999999]));
+    expect(high.prompt).toBe(`39 ${SYMBOL.sub} 9`);
+    expect(high.answer).toBe(30);
     for (let seed = 1; seed <= 150; seed++) {
       assertSubtraction(generateStandard(setup, mulberry32(seed)), range);
     }
   });
 
-  it('builds division as an exact inverse and never divides by zero', () => {
+  it('always divides by the left range and keeps the right range as the quotient', () => {
     const range: RangePair = { leftMin: 2, leftMax: 12, rightMin: 2, rightMax: 100 };
     const ranges = config().ranges;
     ranges.div = range;
     const setup = config({ enabled: { add: false, sub: false, mul: false, div: true }, ranges });
-    const byLeft = generateStandard(setup, scripted([0, 0, 0]));
-    expect(byLeft.prompt).toBe(`4 ${SYMBOL.div} 2`);
-    expect(byLeft.answer).toBe(2);
-    const byRight = generateStandard(setup, scripted([0, 0, 0.9]));
-    expect(byRight.prompt).toBe(`4 ${SYMBOL.div} 2`);
-    expect(byRight.answer).toBe(2);
+    const low = generateStandard(setup, scripted([0, 0]));
+    expect(low.prompt).toBe(`4 ${SYMBOL.div} 2`);
+    expect(low.answer).toBe(2);
+    const high = generateStandard(setup, scripted([0.999999999, 0.999999999]));
+    expect(high.prompt).toBe(`1200 ${SYMBOL.div} 12`);
+    expect(high.answer).toBe(100);
 
     const skewed: RangePair = { leftMin: 2, leftMax: 3, rightMin: 10, rightMax: 12 };
     ranges.div = skewed;
     const skewedSetup = config({ enabled: { add: false, sub: false, mul: false, div: true }, ranges });
-    expect(generateStandard(skewedSetup, scripted([0, 0, 0])).prompt).toBe(`20 ${SYMBOL.div} 2`);
-    expect(generateStandard(skewedSetup, scripted([0, 0, 0.9])).prompt).toBe(`20 ${SYMBOL.div} 10`);
+    expect(generateStandard(skewedSetup, scripted([0, 0])).prompt).toBe(`20 ${SYMBOL.div} 2`);
+    expect(generateStandard(skewedSetup, scripted([0, 0])).answer).toBe(10);
+    expect(generateStandard(skewedSetup, scripted([0.999999999, 0.999999999])).prompt).toBe(
+      `36 ${SYMBOL.div} 3`,
+    );
+    expect(generateStandard(skewedSetup, scripted([0.999999999, 0.999999999])).answer).toBe(12);
 
     for (let seed = 1; seed <= 150; seed++) {
       assertDivision(generateStandard(skewedSetup, mulberry32(seed)), skewed);
@@ -166,6 +162,32 @@ describe('generateStandard', () => {
     });
     for (let seed = 1; seed <= 80; seed++) {
       assertDivision(generateStandard(zeros, mulberry32(seed)), zeros.ranges.div);
+    }
+
+    const zeroDivisor = config({
+      enabled: { add: false, sub: false, mul: false, div: true },
+      ranges: {
+        ...config().ranges,
+        div: { leftMin: 0, leftMax: 0, rightMin: 2, rightMax: 100 },
+      },
+    });
+    expect(() => generateStandard(zeroDivisor, mulberry32(1))).toThrow(/only zero/);
+  });
+
+  it('keeps Zetamac division on a 2–12 divisor and a 2–100 quotient', () => {
+    const setup = defaultSettings().standard;
+    for (let seed = 1; seed <= 400; seed++) {
+      const problem = generateStandard(
+        { ...setup, enabled: { add: false, sub: false, mul: false, div: true } },
+        mulberry32(seed),
+      );
+      assertDivision(problem, setup.ranges.div);
+      const match = new RegExp(`^(\\d+) ${SYMBOL.div} (\\d+)$`).exec(problem.prompt);
+      const divisor = Number(match?.[2]);
+      expect(divisor).toBeGreaterThanOrEqual(2);
+      expect(divisor).toBeLessThanOrEqual(12);
+      expect(problem.answer).toBeGreaterThanOrEqual(2);
+      expect(problem.answer).toBeLessThanOrEqual(100);
     }
   });
 

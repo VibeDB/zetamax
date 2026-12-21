@@ -123,6 +123,15 @@ export function cloneSettings(settings: Settings): Settings {
 }
 
 export function stableSettingsJson(settings: Settings): string {
+  return `${settings.mode}|${settings.durationSec ?? 'inf'}|${settingsBody(settings)}`;
+}
+
+/** Same drill identity as `stableSettingsJson`, ignoring duration so mixed lengths can share a series. */
+export function drillSettingsJson(settings: Settings): string {
+  return `${settings.mode}|${settingsBody(settings)}`;
+}
+
+function settingsBody(settings: Settings): string {
   const standard = OPERATIONS.map((op) => {
     const range = settings.standard.ranges[op];
     return [
@@ -142,7 +151,7 @@ export function stableSettingsJson(settings: Settings): string {
     settings.chain.parentheses ? 1 : 0,
     operators,
   ].join(',');
-  return `${settings.mode}|${settings.durationSec ?? 'inf'}|${standard}|${chain}`;
+  return `${standard}|${chain}`;
 }
 
 export function sameSettings(a: Settings, b: Settings): boolean {
@@ -283,20 +292,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export function combinationLabel(settings: Settings): string {
-  const preset = matchingPreset(settings);
-  if (preset) return preset.name;
+export function combinationLabel(settings: Settings, includeDuration = true): string {
+  const preset = matchingDrillPreset(settings);
+  if (preset) {
+    if (!includeDuration || settings.durationSec === preset.settings.durationSec) return preset.name;
+    return `${preset.name} · ${durationText(settings.durationSec)}`;
+  }
+  const duration = includeDuration ? ` ${durationText(settings.durationSec)}` : '';
   if (settings.mode === 'chain') {
     const symbols = operatorGlyphs(settings.chain);
     const parens = settings.chain.parentheses ? 'parens' : 'no parens';
-    return `Chains ${durationText(settings.durationSec)} · ${settings.chain.opCount} ops · ${settings.chain.min}–${settings.chain.max} · ${parens} · ${symbols}`;
+    return `Chains${duration} · ${settings.chain.opCount} ops · ${settings.chain.min}–${settings.chain.max} · ${parens} · ${symbols}`;
   }
   const parts = OPERATIONS.filter((operation) => settings.standard.enabled[operation]).map((operation) => {
     const range = settings.standard.ranges[operation];
     const symbol = operation === 'add' ? '+' : operation === 'sub' ? '−' : operation === 'mul' ? '×' : '÷';
     return `${symbol} ${range.leftMin}–${range.leftMax},${range.rightMin}–${range.rightMax}`;
   });
-  return `Standard ${durationText(settings.durationSec)} · ${parts.join(' · ')}`;
+  return `Standard${duration} · ${parts.join(' · ')}`;
+}
+
+function matchingDrillPreset(settings: Settings): Preset | null {
+  return PRESETS.find((preset) => drillSettingsJson(preset.settings) === drillSettingsJson(settings)) ?? null;
 }
 
 function durationText(seconds: number | null): string {

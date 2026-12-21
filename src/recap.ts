@@ -82,11 +82,15 @@ export function twoMinuteAverage(score: number, elapsedMs: number): number | nul
   return score * (TWO_MINUTES_MS / elapsedMs);
 }
 
+/** Pace figure such as `54` or `54.5`, without a trailing `.0`. */
+export function formatPaceValue(average: number): string {
+  const rounded = Math.round(average * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
 /** Recap label such as `54 / 2 min` or `54.5 / 2 min`. Null when the average cannot be computed. */
 export function formatTwoMinuteAverage(score: number, elapsedMs: number): string | null {
   const average = twoMinuteAverage(score, elapsedMs);
   if (average === null) return null;
-  const rounded = Math.round(average * 10) / 10;
-  const value = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
-  return `${value} / 2 min`;
+  return `${formatPaceValue(average)} / 2 min`;
 }

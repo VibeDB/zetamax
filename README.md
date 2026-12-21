@@ -8,7 +8,7 @@ Chains are expressions such as `47 + 38 × 2` or `(125 − 48) ÷ 7`, solved wit
 
 Presets cover the Zetamac defaults, four-digit addition and subtraction, three-digit by two-digit multiplication, a harder mixed set, and two chain setups. Anything you change by hand is kept as a custom setup. The last settings are stored in this browser.
 
-Each finished run is saved locally: date, mode, settings, score, and the time taken on every problem. History charts score over time for each setup, and average time by operation. Export and import are JSON; importing merges and skips duplicates.
+Each finished run is saved locally: date, mode, settings, score, and the time taken on every problem. History charts the 2-minute pace over time for each setup, grouping runs of different lengths together, and average time by operation. Export and import are JSON; importing merges and skips duplicates.
 
 ## Keyboard
 

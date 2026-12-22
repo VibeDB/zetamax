@@ -1,15 +1,12 @@
-import type { KaldiRecognizer, Model } from 'vosk-browser';
-import { frenchNumberGrammar } from './french-grammar';
 import { canonicalTranscript, sealSpeech } from './french';
 import { PartialSpeech, SpokenDigits, commitFollow, emptyFollow, followSpeech } from './voice-type';
 import type { AnswerTone, SpeechFollow } from './voice-type';
+import { loadVoiceKeys } from './voice-prefs';
+import type { VoiceEngineId, VoiceKeys } from './voice-prefs';
 
 export const VOICE_STORAGE_KEY = 'zetamax.voice';
 
-/** Same-origin copy of vosk-model-small-fr-0.22, fetched into dist/ at build time. */
-export const MODEL_PATH = 'models/vosk-model-small-fr-0.22.zip';
-
-const CACHE_NAME = 'zetamax-vosk-v1';
+export type { VoiceEngineId } from './voice-prefs';
 
 export type VoicePhase = 'idle' | 'downloading' | 'loading' | 'listening' | 'error';
 
@@ -20,13 +17,21 @@ export interface VoiceSnapshot {
   message: string;
 }
 
+export interface VoiceSessionHost {
+  onTranscript: (text: string, phase: 'partial' | 'final') => void;
+  onStatus: (snapshot: VoiceSnapshot) => void;
+}
+
+export interface VoiceSession {
+  start(): Promise<void>;
+  /** Drop audio and text already in flight so the next question starts clean. */
+  reset(): void;
+  stop(): void;
+}
+
 type SnapshotListener = (snapshot: VoiceSnapshot) => void;
 
 const idleSnapshot = (): VoiceSnapshot => ({ phase: 'idle', progress: null, heard: '', message: '' });
-
-export function voiceModelUrl(): string {
-  return new URL(MODEL_PATH, new URL('.', document.baseURI)).href;
-}
 
 export function loadVoiceEnabled(storage: Pick<Storage, 'getItem'>): boolean {
   return storage.getItem(VOICE_STORAGE_KEY) === 'on';
@@ -39,21 +44,14 @@ export function saveVoiceEnabled(storage: Pick<Storage, 'setItem'>, enabled: boo
 export class VoiceInput {
   private enabled = false;
   private listening = false;
+  private engineId: VoiceEngineId = 'whisper';
   private target: number | null = null;
   private follow: SpeechFollow = emptyFollow();
   private heardRaw = '';
-  private session = 0;
-  private model: Model | null = null;
-  private modelTask: Promise<Model> | null = null;
-  private downloadAbort: AbortController | null = null;
+  private sessionToken = 0;
   private opening = false;
-  private grammarEnabled = true;
-  private stream: MediaStream | null = null;
-  private audio: AudioContext | null = null;
-  private source: MediaStreamAudioSourceNode | null = null;
-  private processor: ScriptProcessorNode | null = null;
-  private mute: GainNode | null = null;
-  private recognizer: KaldiRecognizer | null = null;
+  private session: VoiceSession | null = null;
+  private lifetime = new AbortController();
   private snapshot: VoiceSnapshot = idleSnapshot();
   private readonly digits: SpokenDigits;
   private readonly gate: PartialSpeech;
@@ -63,6 +61,7 @@ export class VoiceInput {
     private readonly onPaint: (text: string) => void,
     private readonly onAccept: (value: number) => void,
     private readonly onTone: (tone: AnswerTone) => void = () => undefined,
+    private readonly readKeys: () => VoiceKeys = () => loadVoiceKeys(localStorage),
   ) {
     this.digits = new SpokenDigits(
       (text) => this.onPaint(text),
@@ -85,7 +84,7 @@ export class VoiceInput {
   }
 
   /**
-   * `prefetch` downloads the model. Restoring a saved preference passes false so
+   * `prefetch` downloads a local model. Restoring a saved preference passes false so
    * a page load does not fetch anything until the user turns voice on or starts a drill.
    */
   setEnabled(enabled: boolean, prefetch = true): void {
@@ -95,12 +94,24 @@ export class VoiceInput {
       this.publish(idleSnapshot());
       return;
     }
-    if (prefetch && !this.model && !this.modelTask) {
-      void this.ensureModel().catch((error: unknown) => {
+    if (prefetch) {
+      void this.prepare().catch((error: unknown) => {
         if (!this.enabled || isAbort(error)) return;
         this.publish(errorSnapshot(error));
       });
     }
+  }
+
+  setEngine(engine: VoiceEngineId): void {
+    if (this.engineId === engine) return;
+    this.engineId = engine;
+    if (!this.enabled || this.listening || this.opening) return;
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
+    void this.prepare().catch((error: unknown) => {
+      if (!this.enabled || isAbort(error) || this.engineId !== engine) return;
+      this.publish(errorSnapshot(error));
+    });
   }
 
   async start(target: number): Promise<void> {
@@ -110,23 +121,36 @@ export class VoiceInput {
     this.target = target;
     this.heardRaw = '';
     this.listening = true;
-    if (this.stream) {
+    if (this.session && this.snapshot.phase !== 'error') {
       this.publish(this.listeningSnapshot(''));
       return;
     }
+    if (this.session) {
+      this.session.stop();
+      this.session = null;
+    }
     if (this.opening) return;
-    const session = this.session;
+    const token = this.sessionToken;
     this.opening = true;
     try {
-      const model = await this.ensureModel();
-      if (!this.stillCurrent(session)) return;
-      await this.openMic(model, session);
+      const session = await openSession(this.engineId, this.host(token), this.readKeys(), this.lifetime.signal);
+      if (!this.stillCurrent(token)) {
+        session.stop();
+        return;
+      }
+      this.session = session;
+      await session.start();
+      if (!this.stillCurrent(token)) {
+        session.stop();
+        if (this.session === session) this.session = null;
+      }
     } catch (error) {
-      if (!this.stillCurrent(session)) return;
-      this.releaseMic();
+      if (!this.stillCurrent(token)) return;
+      this.session?.stop();
+      this.session = null;
       this.publish(errorSnapshot(error));
     } finally {
-      this.opening = false;
+      if (token === this.sessionToken) this.opening = false;
     }
   }
 
@@ -134,6 +158,8 @@ export class VoiceInput {
     this.dropSpoken();
     this.follow = { cursor: this.follow.cursor, anchor: '' };
     this.target = target;
+    this.heardRaw = '';
+    this.session?.reset();
     if (this.listening && this.snapshot.phase === 'listening') this.publish(this.listeningSnapshot(''));
   }
 
@@ -148,155 +174,78 @@ export class VoiceInput {
     const wasListening = this.listening || this.opening;
     this.dropSpoken();
     this.listening = false;
+    this.opening = false;
+    this.sessionToken += 1;
     this.target = null;
     this.follow = emptyFollow();
     this.heardRaw = '';
-    this.releaseMic();
+    this.session?.stop();
+    this.session = null;
     if (!this.enabled) {
       this.publish(idleSnapshot());
       return;
     }
+    if (this.snapshot.phase === 'error') return;
     if (wasListening && this.snapshot.phase !== 'downloading' && this.snapshot.phase !== 'loading') {
-      this.publish(this.model?.ready ? readySnapshot() : idleSnapshot());
+      const local = this.engineId === 'whisper' || this.engineId === 'vosk';
+      this.publish(
+        local
+          ? { phase: 'idle', progress: null, heard: '', message: 'French model ready' }
+          : idleSnapshot(),
+      );
     }
   }
 
   private halt(): void {
     this.dropSpoken();
     this.listening = false;
-    this.session += 1;
+    this.opening = false;
+    this.sessionToken += 1;
     this.target = null;
     this.follow = emptyFollow();
     this.heardRaw = '';
-    this.downloadAbort?.abort();
-    this.releaseMic();
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
+    this.session?.stop();
+    this.session = null;
   }
 
-  private stillCurrent(session: number): boolean {
-    return this.listening && this.enabled && session === this.session;
+  private stillCurrent(token: number): boolean {
+    return this.listening && this.enabled && token === this.sessionToken;
   }
 
-  private async ensureModel(): Promise<Model> {
-    if (this.model?.ready) return this.model;
-    if (this.modelTask) return this.modelTask;
-    const session = this.session;
-    const task = this.loadModel(session);
-    this.modelTask = task;
-    try {
-      const model = await task;
-      this.model = model;
-      if (this.enabled && !this.listening) this.publish(readySnapshot());
-      return model;
-    } catch (error) {
-      if (this.modelTask === task) this.modelTask = null;
-      throw error;
-    }
-  }
-
-  private async loadModel(session: number): Promise<Model> {
-    const url = voiceModelUrl();
-    const abort = new AbortController();
-    this.downloadAbort = abort;
-    this.publish({ phase: 'downloading', progress: 0, heard: '', message: 'Downloading the French model…' });
-    let source = url;
-    try {
-      source = await modelBlobUrl(url, abort.signal, (progress) => {
-        if (session !== this.session || !this.enabled) return;
-        const percent = progress === null ? '' : ` ${Math.round(progress * 100)}%`;
-        this.publish({
-          phase: 'downloading',
-          progress,
-          heard: '',
-          message: `Downloading the French model…${percent}`,
-        });
-      });
-    } catch (error) {
-      if (isAbort(error) || !this.enabled || session !== this.session) throw error;
-      // Cache API is unavailable. Vosk fetches the same-origin file itself, once.
-      source = url;
-    }
-    if (!this.enabled || session !== this.session) {
-      if (source.startsWith('blob:')) URL.revokeObjectURL(source);
-      throw new DOMException('Aborted', 'AbortError');
-    }
-    this.publish({ phase: 'loading', progress: null, heard: '', message: 'Loading the speech model…' });
-    try {
-      return await openModel(source);
-    } finally {
-      if (source.startsWith('blob:')) URL.revokeObjectURL(source);
-    }
-  }
-
-  private async openMic(model: Model, session: number): Promise<void> {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
-      video: false,
-    });
-    if (!this.stillCurrent(session)) {
-      stopStream(stream);
-      return;
-    }
-    const audio = new AudioContext();
-    await audio.resume();
-    if (!this.stillCurrent(session)) {
-      stopStream(stream);
-      await audio.close();
-      return;
-    }
-    const source = audio.createMediaStreamSource(stream);
-    const processor = audio.createScriptProcessor(4096, 1, 1);
-    const mute = audio.createGain();
-    mute.gain.value = 0;
-    this.stream = stream;
-    this.audio = audio;
-    this.source = source;
-    this.processor = processor;
-    this.mute = mute;
-    this.attachRecognizer(model, audio.sampleRate);
-    processor.onaudioprocess = (event) => {
-      const recognizer = this.recognizer;
-      if (!recognizer) return;
-      try {
-        recognizer.acceptWaveform(event.inputBuffer);
-      } catch {
-        // A buffer can arrive while the recognizer is being replaced.
-      }
+  private host(token: number): VoiceSessionHost {
+    return {
+      onTranscript: (text, phase) => {
+        if (!this.stillCurrent(token)) return;
+        this.onTranscript(text, phase);
+      },
+      onStatus: (snapshot) => {
+        if (token !== this.sessionToken || !this.enabled) return;
+        this.publish(snapshot);
+      },
     };
-    source.connect(processor);
-    processor.connect(mute);
-    mute.connect(audio.destination);
-    if (!this.stillCurrent(session)) {
-      this.releaseMic();
-      return;
-    }
-    this.publish(this.listeningSnapshot(''));
   }
 
-  private attachRecognizer(model: Model, sampleRate: number): void {
-    this.recognizer?.remove();
-    const grammar = this.grammarEnabled ? frenchNumberGrammar() : undefined;
-    const recognizer = new model.KaldiRecognizer(sampleRate, grammar);
-    const usingGrammar = this.grammarEnabled;
-    recognizer.on('partialresult', (message) => {
-      if (message.event !== 'partialresult') return;
-      this.onTranscript(message.result.partial, 'partial');
-    });
-    recognizer.on('result', (message) => {
-      if (message.event !== 'result') return;
-      this.onTranscript(message.result.text, 'final');
-    });
-    recognizer.on('error', (message) => {
-      if (message.event !== 'error') return;
-      if (usingGrammar && /could not be created/i.test(message.error)) {
-        this.grammarEnabled = false;
-        if (this.audio) this.attachRecognizer(model, this.audio.sampleRate);
-        return;
-      }
-      if (/not ready/i.test(message.error)) return;
-      this.releaseMic();
-      this.publish(errorSnapshot(new Error(message.error)));
-    });
-    this.recognizer = recognizer;
+  private async prepare(): Promise<void> {
+    const engine = this.engineId;
+    const signal = this.lifetime.signal;
+    if (engine === 'whisper') {
+      const { prepareWhisper } = await import('./voice-whisper');
+      if (signal.aborted || !this.enabled || engine !== this.engineId) return;
+      await prepareWhisper((snapshot) => this.publishIfIdle(snapshot, engine));
+      return;
+    }
+    if (engine === 'vosk') {
+      const { prepareVosk } = await import('./voice-vosk');
+      if (signal.aborted || !this.enabled || engine !== this.engineId) return;
+      await prepareVosk((snapshot) => this.publishIfIdle(snapshot, engine), signal);
+    }
+  }
+
+  private publishIfIdle(snapshot: VoiceSnapshot, engine: VoiceEngineId): void {
+    if (!this.enabled || this.listening || this.opening || engine !== this.engineId) return;
+    this.publish(snapshot);
   }
 
   private onTranscript(text: string, phase: 'partial' | 'final'): void {
@@ -330,31 +279,32 @@ export class VoiceInput {
     return { phase: 'listening', progress: null, heard, message: 'Listening' };
   }
 
-  private releaseMic(): void {
-    this.recognizer?.remove();
-    this.recognizer = null;
-    if (this.processor) this.processor.onaudioprocess = null;
-    this.source?.disconnect();
-    this.processor?.disconnect();
-    this.mute?.disconnect();
-    this.source = null;
-    this.processor = null;
-    this.mute = null;
-    const audio = this.audio;
-    this.audio = null;
-    if (audio) void audio.close().catch(() => undefined);
-    stopStream(this.stream);
-    this.stream = null;
-  }
-
   private publish(snapshot: VoiceSnapshot): void {
     this.snapshot = snapshot;
     this.onChange(snapshot);
   }
 }
 
-function readySnapshot(): VoiceSnapshot {
-  return { phase: 'idle', progress: null, heard: '', message: 'French model ready' };
+async function openSession(
+  engine: VoiceEngineId,
+  host: VoiceSessionHost,
+  keys: VoiceKeys,
+  signal: AbortSignal,
+): Promise<VoiceSession> {
+  if (engine === 'whisper') {
+    const { WhisperSession } = await import('./voice-whisper');
+    return new WhisperSession(host);
+  }
+  if (engine === 'deepgram') {
+    const { DeepgramSession } = await import('./voice-deepgram');
+    return new DeepgramSession(host, keys.deepgram);
+  }
+  if (engine === 'openai') {
+    const { OpenAISession } = await import('./voice-openai');
+    return new OpenAISession(host, keys.openai);
+  }
+  const { VoskSession } = await import('./voice-vosk');
+  return new VoskSession(host, signal);
 }
 
 function errorSnapshot(error: unknown): VoiceSnapshot {
@@ -370,89 +320,12 @@ function voiceErrorText(error: unknown): string {
     return 'No microphone is available. You can still type.';
   }
   if (isAbort(error)) return '';
-  if (error instanceof Error && error.message) return `${error.message} You can still type.`;
+  if (error instanceof Error && error.message) {
+    return error.message.includes('You can still type') ? error.message : `${error.message} You can still type.`;
+  }
   return 'Voice input failed. You can still type.';
 }
 
 function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
-}
-
-function stopStream(stream: MediaStream | null): void {
-  stream?.getTracks().forEach((track) => track.stop());
-}
-
-/**
- * Vosk's worker fetches the model URL itself. Handing it the page URL downloads
- * the zip a second time, because that fetch does not see the Cache API and a
- * static host may send Cache-Control: no-cache. The zip is stored in the Cache
- * API and passed as a blob URL, so the only network read is this one.
- */
-async function modelBlobUrl(
-  url: string,
-  signal: AbortSignal,
-  onProgress: (progress: number | null) => void,
-): Promise<string> {
-  if (!('caches' in window)) throw new Error('Cache API is unavailable');
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(url);
-  if (cached) {
-    onProgress(1);
-    return URL.createObjectURL(await cached.blob());
-  }
-  const response = await fetch(url, { signal });
-  if (!response.ok || !response.body) {
-    throw new Error(`The speech model could not be downloaded (${response.status}).`);
-  }
-  const total = Number(response.headers.get('Content-Length'));
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    chunks.push(value);
-    received += value.byteLength;
-    onProgress(Number.isFinite(total) && total > 0 ? received / total : null);
-  }
-  const type = response.headers.get('Content-Type') ?? 'application/zip';
-  const buffer = new ArrayBuffer(received);
-  const view = new Uint8Array(buffer);
-  let offset = 0;
-  for (const chunk of chunks) {
-    view.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  const body = new Blob([buffer], { type });
-  const headers = new Headers({ 'Content-Type': type, 'Content-Length': String(body.size) });
-  await cache.put(url, new Response(body, { headers, status: 200 }));
-  return URL.createObjectURL(body);
-}
-
-async function openModel(url: string): Promise<Model> {
-  const { Model: VoskModel } = await import('vosk-browser');
-  const model = new VoskModel(url, -1);
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (error?: Error) => {
-      if (settled) return;
-      settled = true;
-      if (error) {
-        model.terminate();
-        reject(error);
-        return;
-      }
-      resolve(model);
-    };
-    model.on('load', (message) => {
-      if (message.event !== 'load') return;
-      if (message.result) finish();
-      else finish(new Error('The speech model could not be loaded.'));
-    });
-    model.on('error', (message) => {
-      if (message.event !== 'error') return;
-      finish(new Error(message.error || 'The speech model could not be loaded.'));
-    });
-  });
 }

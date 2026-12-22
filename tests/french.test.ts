@@ -179,6 +179,28 @@ describe('parseFrenchNumber', () => {
     expect(parse('hum quatre-vingts !')).toBe(80);
   });
 
+  it('reads formatted digits and a short lead-in from cloud transcripts', () => {
+    expect(parse('94.')).toBe(94);
+    expect(parse('1 240')).toBe(1240);
+    expect(parse('1,240')).toBe(1240);
+    expect(parse('1.240')).toBe(1240);
+    expect(parse('1,240,000')).toBe(1240000);
+    expect(parse('1 240 000')).toBe(1240000);
+    expect(parse('-15')).toBe(-15);
+    expect(parse('−15')).toBe(-15);
+    expect(parse('moins 15')).toBe(-15);
+    expect(parse('quatre-vingt-quatorze !')).toBe(94);
+    expect(parse("C'est 399.")).toBe(399);
+    expect(parse('C’est 399.')).toBe(399);
+    expect(parse('= 42')).toBe(42);
+    expect(parse("C'est -15")).toBe(-15);
+    expect(parse('4 2')).toBe(42);
+    expect(parse('bonjour 42')).toBeNull();
+    expect(parse('quarante deux s il vous plait')).toBeNull();
+    expect(canonicalTranscript("C'est 399.")).toBe('c est 399');
+    expect(canonicalTranscript('-15')).toBe('moins 15');
+  });
+
   it('round-trips every value through 20,000 and the awkward edges above that', () => {
     for (let value = 0; value <= 20000; value += 1) {
       expect(parse(formatFrenchNumber(value)), String(value)).toBe(value);

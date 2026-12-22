@@ -148,7 +148,23 @@
               <input id="voice-enabled" type="checkbox" />
               French voice answers
             </label>
-            <p class="note">Optional. Speech stays on this device. The microphone stays off until a drill starts.</p>
+            <p id="voice-note" class="note">Optional. Speech stays on this device. The microphone stays off until a drill starts.</p>
+            <div id="voice-options" class="voice-options" hidden>
+              <div class="field">
+                <label for="voice-engine">Engine</label>
+                <select id="voice-engine">
+                  <option value="whisper">Local Whisper</option>
+                  <option value="deepgram">Deepgram Nova-3 (API key)</option>
+                  <option value="openai">OpenAI Realtime (API key)</option>
+                  <option value="vosk">Local Vosk</option>
+                </select>
+              </div>
+              <div id="voice-key-field" class="field" hidden>
+                <label for="voice-key">API key</label>
+                <input id="voice-key" class="voice-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" />
+                <p class="note">Stored only in this browser, never exported.</p>
+              </div>
+            </div>
             <p id="voice-setup-status" class="voice-setup" role="status"></p>
           </div>
 

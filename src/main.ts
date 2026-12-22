@@ -26,6 +26,8 @@ import {
 import type { QuestionRecord, SessionRecord, Settings } from './types';
 import { OPERATIONS, OPERATORS } from './types';
 import type { Operation, Operator } from './types';
+import { isCloudEngine, loadVoiceKeys, loadVoicePrefs, saveVoiceKey, saveVoicePrefs } from './voice-prefs';
+import type { VoiceEngineId } from './voice-prefs';
 import { VoiceInput, loadVoiceEnabled, saveVoiceEnabled } from './voice';
 import type { VoiceSnapshot } from './voice';
 import { answerTone } from './voice-type';
@@ -65,6 +67,11 @@ const standardFields = must('standard-fields');
 const chainFields = must('chain-fields');
 const formError = must('form-error');
 const voiceInput = must<HTMLInputElement>('voice-enabled');
+const voiceNote = must('voice-note');
+const voiceOptions = must('voice-options');
+const voiceEngine = must<HTMLSelectElement>('voice-engine');
+const voiceKeyField = must('voice-key-field');
+const voiceKey = must<HTMLInputElement>('voice-key');
 const voiceSetupStatus = must('voice-setup-status');
 const startButton = must<HTMLButtonElement>('start');
 const openHistoryButton = must<HTMLButtonElement>('open-history');
@@ -104,6 +111,7 @@ let timerId = 0;
 let filling = false;
 let voicing = false;
 let voiceEnabled = loadVoiceEnabled(localStorage);
+let voicePrefs = loadVoicePrefs(localStorage);
 let voiceView: VoiceSnapshot = { phase: 'idle', progress: null, heard: '', message: '' };
 let minusWidth: { font: string; ch: number } | null = null;
 
@@ -133,18 +141,42 @@ exportButton.addEventListener('click', exportSessions);
 importButton.addEventListener('click', () => importFile.click());
 importFile.addEventListener('change', importSessions);
 voiceInput.checked = voiceEnabled;
+voiceEngine.value = voicePrefs.engine;
+voice.setEngine(voicePrefs.engine);
 voice.setEnabled(voiceEnabled, false);
+fillVoiceKey();
+renderVoiceOptions();
 voiceInput.addEventListener('change', () => {
   voiceEnabled = voiceInput.checked;
   saveVoiceEnabled(localStorage, voiceEnabled);
   voice.setEnabled(voiceEnabled);
+  renderVoiceOptions();
   renderVoice();
+});
+voiceEngine.addEventListener('change', () => {
+  const engine = readVoiceEngine(voiceEngine.value);
+  voiceEngine.value = engine;
+  voicePrefs = { engine };
+  saveVoicePrefs(localStorage, voicePrefs);
+  fillVoiceKey();
+  renderVoiceOptions();
+  voice.setEngine(engine);
+  renderVoice();
+});
+voiceKey.addEventListener('input', () => {
+  const engine = readVoiceEngine(voiceEngine.value);
+  if (!isCloudEngine(engine)) return;
+  saveVoiceKey(localStorage, engine, voiceKey.value);
+});
+window.addEventListener('pagehide', () => {
+  voice.stop();
 });
 voiceLiveOff.addEventListener('click', () => {
   voiceEnabled = false;
   voiceInput.checked = false;
   saveVoiceEnabled(localStorage, false);
   voice.setEnabled(false);
+  renderVoiceOptions();
   if (screen === 'play') answerInput.focus();
 });
 answerInput.addEventListener('input', onAnswer);
@@ -249,6 +281,7 @@ function restart(): void {
   if (screen === 'play' && live && live.questions.length > 0) {
     archive(live, false);
   }
+  voice.stop();
   stopTimer();
   live = null;
   const error = settingsError(settings);
@@ -456,6 +489,7 @@ function show(next: ScreenName): void {
   }
   if (next === 'settings') {
     fillForm(settings);
+    renderVoiceOptions();
     startButton.focus();
   } else if (next === 'play') {
     answerInput.focus();
@@ -581,6 +615,26 @@ function importSessions(): void {
   reader.readAsText(file);
 }
 
+function renderVoiceOptions(): void {
+  const engine = readVoiceEngine(voiceEngine.value);
+  const cloud = isCloudEngine(engine);
+  voiceOptions.hidden = !voiceEnabled;
+  voiceKeyField.hidden = !voiceEnabled || !cloud;
+  voiceNote.textContent = cloud
+    ? 'Audio is sent to the selected service. The key stays in this browser and is never exported. The microphone stays off until a drill starts.'
+    : 'Optional. Speech stays on this device. The microphone stays off until a drill starts.';
+}
+
+function fillVoiceKey(): void {
+  const engine = readVoiceEngine(voiceEngine.value);
+  voiceKey.value = isCloudEngine(engine) ? loadVoiceKeys(localStorage)[engine] : '';
+}
+
+function readVoiceEngine(value: string): VoiceEngineId {
+  if (value === 'deepgram' || value === 'openai' || value === 'vosk' || value === 'whisper') return value;
+  return 'whisper';
+}
+
 function renderVoice(): void {
   voiceSetupStatus.textContent = screen === 'settings' && voiceEnabled ? voiceView.message : '';
   const showLive = screen === 'play' && voiceEnabled && voiceView.phase !== 'idle';
@@ -603,7 +657,7 @@ function syncVoice(): void {
 function onFormEdit(event: Event): void {
   if (filling) return;
   const target = event.target;
-  if (target === voiceInput) return;
+  if (target === voiceInput || target === voiceEngine || target === voiceKey) return;
   if (target === presetSelect) {
     if (presetSelect.value === 'custom') return;
     const preset = PRESETS.find((item) => item.id === presetSelect.value);

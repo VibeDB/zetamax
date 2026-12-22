@@ -78,6 +78,7 @@ select:focus-visible {
 }
 
 input[type='number'],
+input[type='password'],
 select {
   background: var(--paper);
   border: 1px solid var(--line);
@@ -222,6 +223,23 @@ legend,
   min-height: 1.3em;
   margin: 0.9rem 0 0;
   color: var(--danger);
+}
+
+.voice-options {
+  margin-top: 0.85rem;
+}
+
+.voice-options .field {
+  margin-top: 0;
+}
+
+.voice-options .field + .field {
+  margin-top: 0.85rem;
+}
+
+#voice-engine,
+.voice-key {
+  width: min(24rem, 100%);
 }
 
 .voice-setup {

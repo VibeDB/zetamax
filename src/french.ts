@@ -176,7 +176,7 @@ const GROWABLE_LAST = new Set([
  * before "cent onze", or "quarante" before "quarante deux".
  */
 export function frenchNumberCanGrow(raw: string): boolean {
-  const tokens = rewriteHomophones(tokenize(raw).filter((token) => !FILLERS.has(token)));
+  const tokens = numberTokens(raw);
   if (tokens[0] === 'moins') tokens.shift();
   const last = tokens[tokens.length - 1];
   if (!last || parseFrenchNumber(tokens.join(' ')) === null) return false;
@@ -187,7 +187,7 @@ export function frenchNumberCanGrow(raw: string): boolean {
 }
 
 export function parseFrenchNumber(raw: string): number | null {
-  const tokens = rewriteHomophones(tokenize(raw).filter((token) => !FILLERS.has(token)));
+  const tokens = numberTokens(markInvalidDecimals(raw));
   if (tokens.length === 0) return null;
   let index = 0;
   let negative = false;
@@ -291,12 +291,38 @@ function isBlank(raw: string): boolean {
   return !/[0-9a-zà-ÿ]/i.test(raw);
 }
 
+function numberTokens(raw: string): string[] {
+  return rewriteHomophones(stripLeadIn(tokenize(raw).filter((token) => !FILLERS.has(token))));
+}
+
+/**
+ * Cloud transcripts wrap the number: "C'est 399." The lead-in is not part of
+ * the number, and any other extra word still rejects the phrase.
+ */
+function stripLeadIn(tokens: string[]): string[] {
+  if (tokens[0] === 'c' && tokens[1] === 'est') return tokens.slice(2);
+  return tokens;
+}
+
+/**
+ * A dot or comma between digits is a thousands separator only when every group
+ * after the first has three digits. `1.5` and `1,5` are decimals, not 15.
+ */
+function markInvalidDecimals(raw: string): string {
+  return raw.replace(/\d+(?:[.,]\d+)+/g, (span) =>
+    /^\d{1,3}(?:[.,]\d{3})+$/.test(span) ? span : span.replace(/[.,]/g, '_'),
+  );
+}
+
 function tokenize(raw: string): string[] {
-  return raw
+  return markInvalidDecimals(raw)
     .toLowerCase()
     .normalize('NFC')
+    .replace(/[\u00a0\u202f]/g, ' ')
     .replace(/['’]/g, ' ')
-    .replace(/[.,;:!?()«»"“”]/g, ' ')
+    .replace(/[=.,;:!?()«»"“”]/g, ' ')
+    .replace(/(^|\s)[-\u2212\u2013](?=\d)/g, '$1moins ')
+    .replace(/[\u2212\u2013]/g, ' ')
     .replace(/-/g, ' ')
     .split(/\s+/)
     .filter(Boolean);

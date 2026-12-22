@@ -45,6 +45,14 @@ export class WhisperSession implements VoiceSession {
       return;
     }
     this.tap = await tapPcm(this.mic, (frame) => this.segmenter?.push(frame));
+    if (this.stopped) {
+      this.tap.stop();
+      this.tap = null;
+      const mic = this.mic;
+      this.mic = null;
+      if (mic) await mic.stop();
+      return;
+    }
     this.host.onStatus({ phase: 'listening', progress: null, heard: '', message: 'Listening' });
   }
 

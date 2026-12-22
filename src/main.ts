@@ -168,6 +168,9 @@ voiceKey.addEventListener('input', () => {
   if (!isCloudEngine(engine)) return;
   saveVoiceKey(localStorage, engine, voiceKey.value);
 });
+window.addEventListener('pagehide', () => {
+  voice.stop();
+});
 voiceLiveOff.addEventListener('click', () => {
   voiceEnabled = false;
   voiceInput.checked = false;
@@ -278,6 +281,7 @@ function restart(): void {
   if (screen === 'play' && live && live.questions.length > 0) {
     archive(live, false);
   }
+  voice.stop();
   stopTimer();
   live = null;
   const error = settingsError(settings);

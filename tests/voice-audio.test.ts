@@ -38,6 +38,11 @@ describe('voice preferences stay out of drills', () => {
     saveVoicePrefs(storage, { engine: 'deepgram' });
     saveVoiceKey(storage, 'deepgram', 'dg-test-secret');
     saveVoiceKey(storage, 'openai', 'sk-test-secret');
+    saveVoiceKey(storage, 'deepgram', '');
+    saveVoiceKey(storage, 'openai', '  ');
+    expect(storage.getItem(VOICE_KEYS_KEY)).toBeNull();
+    saveVoiceKey(storage, 'deepgram', 'dg-test-secret');
+    saveVoiceKey(storage, 'openai', 'sk-test-secret');
 
     expect(loadVoicePrefs(storage)).toEqual({ engine: 'deepgram' });
     expect(loadVoiceKeys(storage)).toEqual({ deepgram: 'dg-test-secret', openai: 'sk-test-secret' });
@@ -169,6 +174,8 @@ describe('engine wire format', () => {
     expect(deepgramCloseKind(1006, 'network')).toBe('network');
     expect(cloudVoiceError('Deepgram', 'missing')).toContain('API key');
     expect(cloudVoiceError('Deepgram', 'key')).toContain('rejected');
+    expect(cloudVoiceError('Deepgram', 'other')).toBe('Deepgram could not transcribe. You can still type.');
+    expect(cloudVoiceError('Deepgram', 'other')).not.toContain('upstream');
   });
 
   it('configures OpenAI realtime transcription at 24 kHz', () => {

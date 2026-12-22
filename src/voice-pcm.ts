@@ -8,7 +8,6 @@ export const OPENAI_PCM_RATE = 24000;
 export const PCM_WORKLET = 'pcm-capture.worklet.js';
 export const RNNOISE_WORKLET = 'rnnoise-worklet.js';
 export const SILERO_MODEL = 'vad/silero_vad_v5.onnx';
-export const VAD_WORKLET = 'vad/vad.worklet.bundle.min.js';
 export const VAD_WASM_DIR = 'vad/';
 export const WHISPER_WASM_DIR = 'whisper/';
 

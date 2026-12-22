@@ -187,7 +187,7 @@ export function frenchNumberCanGrow(raw: string): boolean {
 }
 
 export function parseFrenchNumber(raw: string): number | null {
-  const tokens = numberTokens(raw);
+  const tokens = numberTokens(markInvalidDecimals(raw));
   if (tokens.length === 0) return null;
   let index = 0;
   let negative = false;
@@ -304,8 +304,18 @@ function stripLeadIn(tokens: string[]): string[] {
   return tokens;
 }
 
+/**
+ * A dot or comma between digits is a thousands separator only when every group
+ * after the first has three digits. `1.5` and `1,5` are decimals, not 15.
+ */
+function markInvalidDecimals(raw: string): string {
+  return raw.replace(/\d+(?:[.,]\d+)+/g, (span) =>
+    /^\d{1,3}(?:[.,]\d{3})+$/.test(span) ? span : span.replace(/[.,]/g, '_'),
+  );
+}
+
 function tokenize(raw: string): string[] {
-  return raw
+  return markInvalidDecimals(raw)
     .toLowerCase()
     .normalize('NFC')
     .replace(/[\u00a0\u202f]/g, ' ')

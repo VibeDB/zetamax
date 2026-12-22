@@ -2,7 +2,8 @@ import type { KaldiRecognizer, Model } from 'vosk-browser';
 import { frenchNumberGrammar } from './french-grammar';
 import { openDenoisedMic, tapPcm } from './voice-audio';
 import type { DenoisedMic, PcmTap } from './voice-audio';
-import { PCM_RATE } from './voice-pcm';
+import { PCM_RATE, voiceAsset } from './voice-pcm';
+import { voskEventAccepted } from './voice-gate';
 import type { VoiceSession, VoiceSessionHost, VoiceSnapshot } from './voice';
 
 export const MODEL_PATH = 'models/vosk-model-small-fr-0.22.zip';
@@ -15,7 +16,7 @@ let model: Model | null = null;
 let modelTask: Promise<Model> | null = null;
 
 export function voiceModelUrl(): string {
-  return new URL(MODEL_PATH, new URL('.', document.baseURI)).href;
+  return new URL(voiceAsset(MODEL_PATH), window.location.href).href;
 }
 
 export async function prepareVosk(onStatus: (snapshot: VoiceSnapshot) => void, signal: AbortSignal): Promise<void> {
@@ -27,8 +28,10 @@ export class VoskSession implements VoiceSession {
   private mic: DenoisedMic | null = null;
   private tap: PcmTap | null = null;
   private recognizer: KaldiRecognizer | null = null;
+  private model: Model | null = null;
   private grammarEnabled = true;
   private stopped = false;
+  private epoch = 0;
 
   constructor(
     private readonly host: VoiceSessionHost,
@@ -45,6 +48,7 @@ export class VoskSession implements VoiceSession {
       this.mic = null;
       return;
     }
+    this.model = loaded;
     this.attach(loaded);
     this.tap = await tapPcm(this.mic, (frame) => this.accept(frame));
     if (this.stopped) {
@@ -55,13 +59,16 @@ export class VoskSession implements VoiceSession {
   }
 
   reset(): void {
-    // The recognizer keeps running. The speech cursor drops a repeated phrase.
+    this.epoch += 1;
+    if (this.model && !this.stopped) this.attach(this.model);
   }
 
   stop(): void {
     this.stopped = true;
+    this.epoch += 1;
     this.recognizer?.remove();
     this.recognizer = null;
+    this.model = null;
     this.tap?.stop();
     this.tap = null;
     const mic = this.mic;
@@ -73,17 +80,19 @@ export class VoskSession implements VoiceSession {
     this.recognizer?.remove();
     const grammar = this.grammarEnabled ? frenchNumberGrammar() : undefined;
     const recognizer = new loaded.KaldiRecognizer(PCM_RATE, grammar);
+    this.recognizer = recognizer;
     const usingGrammar = this.grammarEnabled;
+    const epoch = this.epoch;
     recognizer.on('partialresult', (message) => {
-      if (message.event !== 'partialresult' || this.stopped) return;
+      if (message.event !== 'partialresult' || !this.current(recognizer, epoch)) return;
       this.host.onTranscript(message.result.partial, 'partial');
     });
     recognizer.on('result', (message) => {
-      if (message.event !== 'result' || this.stopped) return;
+      if (message.event !== 'result' || !this.current(recognizer, epoch)) return;
       this.host.onTranscript(message.result.text, 'final');
     });
     recognizer.on('error', (message) => {
-      if (message.event !== 'error' || this.stopped) return;
+      if (message.event !== 'error' || !this.current(recognizer, epoch)) return;
       if (usingGrammar && /could not be created/i.test(message.error)) {
         this.grammarEnabled = false;
         this.attach(loaded);
@@ -98,7 +107,10 @@ export class VoskSession implements VoiceSession {
       });
       this.stop();
     });
-    this.recognizer = recognizer;
+  }
+
+  private current(recognizer: KaldiRecognizer, epoch: number): boolean {
+    return this.recognizer === recognizer && voskEventAccepted(epoch, this.epoch, this.stopped);
   }
 
   private accept(frame: Float32Array): void {

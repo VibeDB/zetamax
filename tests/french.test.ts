@@ -184,6 +184,10 @@ describe('parseFrenchNumber', () => {
     expect(parse('1 240')).toBe(1240);
     expect(parse('1,240')).toBe(1240);
     expect(parse('1.240')).toBe(1240);
+    expect(parse('1.5')).toBeNull();
+    expect(parse('1,5')).toBeNull();
+    expect(parse('1.24')).toBeNull();
+    expect(parse('1,24')).toBeNull();
     expect(parse('1,240,000')).toBe(1240000);
     expect(parse('1 240 000')).toBe(1240000);
     expect(parse('-15')).toBe(-15);

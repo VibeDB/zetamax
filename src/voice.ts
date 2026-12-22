@@ -31,6 +31,13 @@ export interface VoiceSession {
 
 type SnapshotListener = (snapshot: VoiceSnapshot) => void;
 
+export type SessionOpener = (
+  engine: VoiceEngineId,
+  host: VoiceSessionHost,
+  keys: VoiceKeys,
+  signal: AbortSignal,
+) => Promise<VoiceSession>;
+
 const idleSnapshot = (): VoiceSnapshot => ({ phase: 'idle', progress: null, heard: '', message: '' });
 
 export function loadVoiceEnabled(storage: Pick<Storage, 'getItem'>): boolean {
@@ -62,6 +69,7 @@ export class VoiceInput {
     private readonly onAccept: (value: number) => void,
     private readonly onTone: (tone: AnswerTone) => void = () => undefined,
     private readonly readKeys: () => VoiceKeys = () => loadVoiceKeys(localStorage),
+    private readonly open: SessionOpener = openSession,
   ) {
     this.digits = new SpokenDigits(
       (text) => this.onPaint(text),
@@ -122,6 +130,7 @@ export class VoiceInput {
     this.heardRaw = '';
     this.listening = true;
     if (this.session && this.snapshot.phase !== 'error') {
+      this.session.reset();
       this.publish(this.listeningSnapshot(''));
       return;
     }
@@ -133,7 +142,7 @@ export class VoiceInput {
     const token = this.sessionToken;
     this.opening = true;
     try {
-      const session = await openSession(this.engineId, this.host(token), this.readKeys(), this.lifetime.signal);
+      const session = await this.open(this.engineId, this.host(token), this.readKeys(), this.lifetime.signal);
       if (!this.stillCurrent(token)) {
         session.stop();
         return;

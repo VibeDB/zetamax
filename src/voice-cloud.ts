@@ -150,11 +150,9 @@ export function openaiFailureKind(code: string, message: string): 'key' | 'netwo
   return 'other';
 }
 
-export function cloudVoiceError(service: string, kind: 'missing' | 'key' | 'network' | 'other', detail = ''): string {
+export function cloudVoiceError(service: string, kind: 'missing' | 'key' | 'network' | 'other'): string {
   if (kind === 'missing') return `Add a ${service} API key in Settings. You can still type.`;
   if (kind === 'key') return `The ${service} API key was rejected. Check it in Settings. You can still type.`;
   if (kind === 'network') return `The ${service} connection dropped. You can still type.`;
-  const text = detail.trim();
-  if (!text) return 'Voice input failed. You can still type.';
-  return text.includes('You can still type') ? text : `${text} You can still type.`;
+  return `${service} could not transcribe. You can still type.`;
 }

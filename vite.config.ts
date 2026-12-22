@@ -11,7 +11,7 @@ const whisperWasm = resolve(root, 'node_modules/@huggingface/transformers/dist')
 
 export default defineConfig({
   base: '/zetamax/',
-  plugins: process.env.VITEST ? [] : [rnnoiseWorklet(), ...voiceAssets()],
+  plugins: process.env.VITEST ? [] : [rnnoiseWorklet(), dropBundledWhisperWasm(), ...voiceAssets()],
   optimizeDeps: {
     exclude: ['@huggingface/transformers', '@ricky0123/vad-web', 'onnxruntime-web'],
   },
@@ -28,13 +28,24 @@ function voiceAssets(): Plugin[] {
   return viteStaticCopy({
     targets: [
       flat(resolve(vadDist, 'silero_vad_v5.onnx'), 'vad'),
-      flat(resolve(vadDist, 'vad.worklet.bundle.min.js'), 'vad'),
       flat(resolve(vadWasm, 'ort-wasm-simd-threaded.wasm'), 'vad'),
       flat(resolve(vadWasm, 'ort-wasm-simd-threaded.mjs'), 'vad'),
       flat(resolve(whisperWasm, 'ort-wasm-simd-threaded.jsep.wasm'), 'whisper'),
       flat(resolve(whisperWasm, 'ort-wasm-simd-threaded.jsep.mjs'), 'whisper'),
     ],
   });
+}
+
+/** The runtime loads Whisper wasm from dist/whisper, so the hashed copy is unused. */
+function dropBundledWhisperWasm(): Plugin {
+  return {
+    name: 'drop-bundled-whisper-wasm',
+    generateBundle(_options, bundle) {
+      for (const name of Object.keys(bundle)) {
+        if (name.includes('ort-wasm-simd-threaded.jsep') && name.endsWith('.wasm')) delete bundle[name];
+      }
+    },
+  };
 }
 
 /** Bundle RNNoise into one classic script. The wasm is inlined and single-threaded. */

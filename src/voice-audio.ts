@@ -33,7 +33,18 @@ const MIC_CONSTRAINTS: MediaTrackConstraints = {
 export async function openDenoisedMic(): Promise<DenoisedMic> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('No microphone is available.');
   const stream = await requestMic();
-  const context = await openContext();
+  let context: AudioContext | null = null;
+  try {
+    context = await openContext();
+    return await buildMic(stream, context);
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    if (context) await context.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+async function buildMic(stream: MediaStream, context: AudioContext): Promise<DenoisedMic> {
   const source = context.createMediaStreamSource(stream);
   const highpass = context.createBiquadFilter();
   highpass.type = 'highpass';
@@ -89,6 +100,7 @@ export async function tapPcm(mic: DenoisedMic, onFrame: (frame: Float32Array) =>
   return {
     stop() {
       node.port.onmessage = null;
+      node.port.close();
       node.disconnect();
       mute.disconnect();
     },

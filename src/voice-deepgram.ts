@@ -1,14 +1,8 @@
 import { tapPcm, openDenoisedMic } from './voice-audio';
 import type { DenoisedMic, PcmTap } from './voice-audio';
-import {
-  applyDeepgramTranscript,
-  cloudVoiceError,
-  deepgramCloseKind,
-  deepgramListenUrl,
-  deepgramProtocols,
-  emptyDeepgramUtterance,
-} from './voice-cloud';
-import type { DeepgramUtterance } from './voice-cloud';
+import { cloudVoiceError, deepgramCloseKind, deepgramListenUrl, deepgramProtocols } from './voice-cloud';
+import { createDeepgramGate, pushDeepgramGate, resetDeepgramGate } from './voice-gate';
+import type { DeepgramGate } from './voice-gate';
 import { floatToInt16 } from './voice-pcm';
 import type { VoiceSession, VoiceSessionHost } from './voice';
 
@@ -26,7 +20,7 @@ export class DeepgramSession implements VoiceSession {
   private socket: WebSocket | null = null;
   private mic: DenoisedMic | null = null;
   private tap: PcmTap | null = null;
-  private utterance: DeepgramUtterance = emptyDeepgramUtterance();
+  private gate: DeepgramGate = createDeepgramGate();
   private stopping = false;
 
   constructor(
@@ -56,16 +50,20 @@ export class DeepgramSession implements VoiceSession {
       return;
     }
     this.tap = await tapPcm(this.mic, (frame) => this.send(frame));
+    if (this.stopping) {
+      await this.release();
+      return;
+    }
     this.host.onStatus({ phase: 'listening', progress: null, heard: '', message: 'Listening' });
   }
 
   reset(): void {
-    this.utterance = emptyDeepgramUtterance();
+    this.gate = resetDeepgramGate(this.gate);
   }
 
   stop(): void {
     this.stopping = true;
-    this.utterance = emptyDeepgramUtterance();
+    this.gate = createDeepgramGate();
     void this.release();
   }
 
@@ -87,13 +85,13 @@ export class DeepgramSession implements VoiceSession {
     if (message.type === 'Error' || message.error) {
       const detail = message.description || message.message || message.error || 'Deepgram rejected the stream.';
       const kind = /unauthorized|invalid|forbidden|401|403/i.test(detail) ? 'key' : 'other';
-      this.fail(cloudVoiceError('Deepgram', kind, detail));
+      this.fail(cloudVoiceError('Deepgram', kind));
       return;
     }
     if (message.type && message.type !== 'Results') return;
     const transcript = message.channel?.alternatives?.[0]?.transcript ?? '';
-    const applied = applyDeepgramTranscript(this.utterance, transcript, message.is_final === true, message.speech_final === true);
-    this.utterance = applied.state;
+    const applied = pushDeepgramGate(this.gate, transcript, message.is_final === true, message.speech_final === true);
+    this.gate = applied.gate;
     if (applied.emit) this.host.onTranscript(applied.emit.text, applied.emit.phase);
   }
 
@@ -132,7 +130,7 @@ function openSocket(url: string, protocols: string[], service: string): Promise<
     socket.onerror = () => rejectOnce(new Error(cloudVoiceError(service, 'network')));
     socket.onclose = (event) => {
       const kind = deepgramCloseKind(event.code, event.reason);
-      rejectOnce(new Error(cloudVoiceError(service, kind === 'ok' ? 'network' : kind, event.reason)));
+      rejectOnce(new Error(cloudVoiceError(service, kind === 'ok' ? 'network' : kind)));
     };
   });
 }

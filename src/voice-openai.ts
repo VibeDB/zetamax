@@ -1,6 +1,8 @@
 import { tapPcm, openDenoisedMic } from './voice-audio';
 import type { DenoisedMic, PcmTap } from './voice-audio';
 import { cloudVoiceError, deepgramCloseKind, openaiFailureKind, openaiProtocols, openaiSessionUpdate, OPENAI_REALTIME_URL } from './voice-cloud';
+import { createOpenAIGate, openaiSpeechStarted, pushOpenAIGate, resetOpenAIGate } from './voice-gate';
+import type { OpenAIGate } from './voice-gate';
 import { floatToInt16, int16ToBase64, resampleLinear, OPENAI_PCM_RATE, PCM_RATE } from './voice-pcm';
 import type { VoiceSession, VoiceSessionHost } from './voice';
 
@@ -16,8 +18,7 @@ export class OpenAISession implements VoiceSession {
   private socket: WebSocket | null = null;
   private mic: DenoisedMic | null = null;
   private tap: PcmTap | null = null;
-  private itemId = '';
-  private live = '';
+  private gate: OpenAIGate = createOpenAIGate();
   private stopping = false;
 
   constructor(
@@ -41,7 +42,7 @@ export class OpenAISession implements VoiceSession {
       if (this.stopping) return;
       const kind = deepgramCloseKind(event.code, event.reason);
       if (kind === 'ok') return;
-      this.fail(cloudVoiceError('OpenAI', kind === 'key' ? 'key' : 'network', event.reason));
+      this.fail(cloudVoiceError('OpenAI', kind === 'key' ? 'key' : 'network'));
     };
     this.mic = await openDenoisedMic();
     if (this.stopping) {
@@ -49,17 +50,24 @@ export class OpenAISession implements VoiceSession {
       return;
     }
     this.tap = await tapPcm(this.mic, (frame) => this.send(frame));
+    if (this.stopping) {
+      await this.release();
+      return;
+    }
     this.host.onStatus({ phase: 'listening', progress: null, heard: '', message: 'Listening' });
   }
 
   reset(): void {
-    this.itemId = '';
-    this.live = '';
+    this.gate = resetOpenAIGate(this.gate);
+    const socket = this.socket;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: 'input_audio_buffer.clear' }));
+    }
   }
 
   stop(): void {
     this.stopping = true;
-    this.reset();
+    this.gate = createOpenAIGate();
     void this.release();
   }
 
@@ -81,24 +89,23 @@ export class OpenAISession implements VoiceSession {
     if (message.type === 'error') {
       const detail = message.error?.message || 'OpenAI rejected the stream.';
       const kind = openaiFailureKind(message.error?.code ?? '', detail);
-      this.fail(cloudVoiceError('OpenAI', kind, detail));
+      this.fail(cloudVoiceError('OpenAI', kind));
+      return;
+    }
+    if (message.type === 'input_audio_buffer.speech_started') {
+      this.gate = openaiSpeechStarted(this.gate);
       return;
     }
     if (message.type === 'conversation.item.input_audio_transcription.delta') {
-      if (message.item_id && message.item_id !== this.itemId) {
-        this.itemId = message.item_id;
-        this.live = '';
-      }
-      this.live += message.delta ?? '';
-      const text = this.live.trim();
-      if (text) this.host.onTranscript(text, 'partial');
+      const applied = pushOpenAIGate(this.gate, 'delta', message.item_id ?? '', message.delta ?? '');
+      this.gate = applied.gate;
+      if (applied.emit) this.host.onTranscript(applied.emit.text, applied.emit.phase);
       return;
     }
     if (message.type === 'conversation.item.input_audio_transcription.completed') {
-      const text = (message.transcript || this.live).trim();
-      this.itemId = '';
-      this.live = '';
-      if (text) this.host.onTranscript(text, 'final');
+      const applied = pushOpenAIGate(this.gate, 'completed', message.item_id ?? '', message.transcript ?? '');
+      this.gate = applied.gate;
+      if (applied.emit) this.host.onTranscript(applied.emit.text, applied.emit.phase);
     }
   }
 
@@ -131,7 +138,7 @@ function waitOpen(socket: WebSocket): Promise<void> {
       'close',
       (event) => {
         const kind = deepgramCloseKind(event.code, event.reason);
-        reject(new Error(cloudVoiceError('OpenAI', kind === 'key' ? 'key' : 'network', event.reason)));
+        reject(new Error(cloudVoiceError('OpenAI', kind === 'key' ? 'key' : 'network')));
       },
       { once: true },
     );

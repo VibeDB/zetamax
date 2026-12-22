@@ -59,9 +59,17 @@ export function loadVoiceKeys(storage: Pick<Storage, 'getItem'>): VoiceKeys {
   }
 }
 
-export function saveVoiceKey(storage: Pick<Storage, 'getItem' | 'setItem'>, engine: CloudEngineId, key: string): void {
+export function saveVoiceKey(
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
+  engine: CloudEngineId,
+  key: string,
+): void {
   const keys = loadVoiceKeys(storage);
   keys[engine] = key.trim();
+  if (!keys.deepgram && !keys.openai) {
+    storage.removeItem(VOICE_KEYS_KEY);
+    return;
+  }
   storage.setItem(VOICE_KEYS_KEY, JSON.stringify(keys));
 }
 

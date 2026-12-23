@@ -12,6 +12,13 @@ import {
   sessionScoreText,
   slowestOperations,
 } from './history';
+import {
+  confirmKeyboardAnswer,
+  editRejectedAnswer,
+  isKeyboardConfirmKey,
+  startsNextAnswer,
+} from './keyboard-confirm';
+import type { KeyboardAnswer } from './keyboard-confirm';
 import { drillRecap, formatTwoMinuteAverage } from './recap';
 import { generateStandard } from './standard';
 import {
@@ -110,6 +117,7 @@ let live: Live | null = null;
 let timerId = 0;
 let filling = false;
 let voicing = false;
+let answerRejected = false;
 let voiceEnabled = loadVoiceEnabled(localStorage);
 let voicePrefs = loadVoicePrefs(localStorage);
 let voiceView: VoiceSnapshot = { phase: 'idle', progress: null, heard: '', message: '' };
@@ -198,6 +206,15 @@ show('settings');
 function onKeyDown(event: KeyboardEvent): void {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (screen === 'play' && editsAnswer(event.key)) voice.noteTyped();
+
+  if (screen === 'play' && live && isKeyboardConfirmKey(event.code)) {
+    event.preventDefault();
+    voice.noteTyped();
+    confirmTypedAnswer();
+    return;
+  }
+
+  if (screen === 'play' && answerRejected && applyRejectedKey(event)) return;
 
   if (event.key === 'Escape') {
     event.preventDefault();
@@ -342,6 +359,10 @@ function renderTimer(): void {
 function onAnswer(): void {
   if (voicing || !live) return;
   voice.noteTyped();
+  if (answerRejected) {
+    writeKeyboardAnswer(readKeyboardAnswer());
+    return;
+  }
   const clean = sanitize(answerInput.value);
   if (clean !== answerInput.value) {
     answerInput.value = clean;
@@ -355,8 +376,41 @@ function onAnswer(): void {
   acceptCurrent(live.current.answer);
 }
 
+function confirmTypedAnswer(): void {
+  if (!live) return;
+  const next = confirmKeyboardAnswer(readKeyboardAnswer());
+  if (!next.rejected) return;
+  writeKeyboardAnswer(next);
+}
+
+function applyRejectedKey(event: KeyboardEvent): boolean {
+  if (event.key !== 'Backspace' && event.key !== 'Delete' && !startsNextAnswer(event.key)) return false;
+  event.preventDefault();
+  writeKeyboardAnswer(editRejectedAnswer(readKeyboardAnswer(), event.key));
+  if (startsNextAnswer(event.key)) onAnswer();
+  return true;
+}
+
+function readKeyboardAnswer(): KeyboardAnswer {
+  return { value: sanitize(answerInput.value), rejected: answerRejected };
+}
+
+function writeKeyboardAnswer(answer: KeyboardAnswer): void {
+  answerRejected = answer.rejected;
+  answerInput.value = answer.value;
+  answerInput.setSelectionRange(answer.value.length, answer.value.length);
+  paintKeyboardAnswer();
+}
+
+function paintKeyboardAnswer(): void {
+  setAnswerTone(answerRejected ? 'wrong' : 'none');
+  placeCaret();
+  fitEquation();
+}
+
 function paintSpoken(text: string): void {
   if (!live || screen !== 'play') return;
+  answerRejected = false;
   voicing = true;
   answerInput.value = text;
   answerInput.setSelectionRange(text.length, text.length);
@@ -384,6 +438,7 @@ function acceptCurrent(answer: number): void {
 function renderLive(): void {
   if (!live) return;
   problemEl.textContent = live.current.prompt;
+  answerRejected = false;
   answerInput.value = '';
   setAnswerTone('none');
   placeCaret();

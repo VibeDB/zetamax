@@ -14,11 +14,14 @@ import type {
 import { OPERATORS } from './types';
 
 export const COOLDOWN = 12;
-export const WEIGHTED_SHARE = 0.38;
+export const WEIGHTED_SHARE = 0.75;
 export const MIN_OBSERVATIONS = 8;
-export const RELATIVE_MIN = 0.5;
+export const RELATIVE_MIN = 0.15;
 export const RELATIVE_MAX = 3.5;
 export const EMA_ALPHA = 0.35;
+export const PATTERN_FLOOR = 0.08;
+export const FAST_EXACT = 0.9;
+export const WEIGHT_POWER = 2;
 /** Absolute pause that is treated as an interruption, not a hard question. */
 export const DISTRACTION_MS = 25_000;
 /** Relative pause versus the user's median for that operation. */
@@ -207,7 +210,7 @@ function pickWeighted(
 ): DrillProblem | null {
   const exact = exactCandidates(profile, settings, recent);
   if (exact.length > 0 && rng() < EXACT_SHARE) {
-    return pickByWeight(rng, exact, (problem) => profile.exact.get(problem.prompt)?.ema ?? 1);
+    return pickByWeight(rng, exact, (problem) => samplingWeight(profile.exact.get(problem.prompt)?.ema ?? 1));
   }
   return settings.mode === 'chain'
     ? pickPatternChain(settings.chain, rng, profile, recent)
@@ -265,7 +268,7 @@ function pickPatternChain(
   return pickByWeight(rng, candidates, (problem) => patternWeight(profile, problem));
 }
 
-function patternWeight(profile: WeightProfile, problem: DrillProblem): number {
+export function patternWeight(profile: WeightProfile, problem: DrillProblem): number {
   const keys = classifyProblem(problem.prompt, problem.operation);
   let total = 0;
   let count = 0;
@@ -276,12 +279,22 @@ function patternWeight(profile: WeightProfile, problem: DrillProblem): number {
     count += 1;
   }
   const exact = profile.exact.get(problem.prompt)?.ema;
-  if (exact !== undefined) {
-    total += exact;
-    count += 1;
+  let score = count === 0 ? 1 : total / count;
+  if (exact !== undefined && exact < FAST_EXACT) {
+    score = exact;
+  } else if (exact !== undefined) {
+    score = (total + exact) / (count + 1);
   }
-  const score = count === 0 ? 1 : total / count;
-  return Math.max(0.25, score);
+  const roundKey = keys.find((key) => key.endsWith(':round10'));
+  const roundEma = roundKey === undefined ? undefined : profile.patterns.get(roundKey);
+  if (roundEma !== undefined && roundEma < FAST_EXACT) {
+    score = Math.min(score, roundEma);
+  }
+  return samplingWeight(score);
+}
+
+function samplingWeight(score: number): number {
+  return Math.max(PATTERN_FLOOR, score) ** WEIGHT_POWER;
 }
 
 function pickByWeight<T>(rng: Rng, items: readonly T[], weightOf: (item: T) => number): T {
@@ -396,26 +409,32 @@ function answerFor(problem: string, operation: QuestionRecord['operation']): num
 }
 
 function classifyAdd(left: number, right: number): string[] {
-  return [
+  const keys = [
     'op:add',
     additionHasCarry(left, right) ? 'add:carry' : 'add:no-carry',
     `add:digits:${digitCount(left)}x${digitCount(right)}`,
   ];
+  if (isRoundTen(left) || isRoundTen(right)) keys.push('add:round10');
+  return keys;
 }
 
 function classifySub(minuend: number, subtrahend: number): string[] {
-  return [
+  const keys = [
     'op:sub',
     subtractionHasBorrow(minuend, subtrahend) ? 'sub:borrow' : 'sub:no-borrow',
     `sub:digits:${digitCount(minuend)}x${digitCount(subtrahend)}`,
   ];
+  if (isRoundTen(minuend) || isRoundTen(subtrahend)) keys.push('sub:round10');
+  return keys;
 }
 
 function classifyMul(left: number, right: number): string[] {
   const keys = ['op:mul', `mul:digits:${digitCount(left)}x${digitCount(right)}`];
   addTableKeys(keys, 'mul', left);
   addTableKeys(keys, 'mul', right);
-  if (HARD_FACTORS.has(left) || HARD_FACTORS.has(right)) keys.push('mul:hard-factor');
+  const round = isRoundTen(left) || isRoundTen(right);
+  if (round) keys.push('mul:round10');
+  if (!round && (HARD_FACTORS.has(left) || HARD_FACTORS.has(right))) keys.push('mul:hard-factor');
   return keys;
 }
 
@@ -423,9 +442,15 @@ function classifyDiv(dividend: number, divisor: number): string[] {
   const quotient = divisor === 0 ? 0 : dividend / divisor;
   const keys = ['op:div', `div:digits:${digitCount(dividend)}÷${digitCount(divisor)}`];
   addTableKeys(keys, 'div', divisor);
-  if (HARD_FACTORS.has(divisor)) keys.push('div:hard-divisor');
+  const round = isRoundTen(dividend) || isRoundTen(divisor) || (Number.isInteger(quotient) && isRoundTen(quotient));
+  if (round) keys.push('div:round10');
+  if (!round && HARD_FACTORS.has(divisor)) keys.push('div:hard-divisor');
   if (Number.isInteger(quotient)) keys.push(`div:quotient-digits:${digitCount(quotient)}`);
   return keys;
+}
+
+function isRoundTen(value: number): boolean {
+  return value !== 0 && Math.abs(value) % 10 === 0;
 }
 
 function classifyChain(problem: string): string[] {

@@ -7,11 +7,13 @@ import {
   generateDrillProblem,
   isDistractionTime,
   MIN_OBSERVATIONS,
+  patternWeight,
   problemFitsSettings,
   RELATIVE_MAX,
   RELATIVE_MIN,
   relativeScore,
   updateEma,
+  WEIGHTED_SHARE,
 } from '../src/adaptive';
 import { parseHistory, serializeHistory } from '../src/history';
 import { mulberry32 } from '../src/rng';
@@ -115,9 +117,18 @@ describe('pattern buckets', () => {
     expect(classifyProblem('8 × 7', 'mul')).toEqual(
       expect.arrayContaining(['op:mul', 'mul:table:8', 'mul:table:7', 'mul:hard-factor']),
     );
+    expect(classifyProblem('12 × 10', 'mul')).toEqual(expect.arrayContaining(['op:mul', 'mul:table:12', 'mul:round10']));
+    expect(classifyProblem('12 × 10', 'mul')).not.toContain('mul:hard-factor');
+    expect(classifyProblem('8 × 100', 'mul')).toEqual(expect.arrayContaining(['mul:round10']));
+    expect(classifyProblem('8 × 100', 'mul')).not.toContain('mul:hard-factor');
+    expect(classifyProblem('12 × 87', 'mul')).toEqual(expect.arrayContaining(['mul:table:12', 'mul:hard-factor']));
+    expect(classifyProblem('12 × 87', 'mul')).not.toContain('mul:round10');
+    expect(classifyProblem('40 + 18', 'add')).toContain('add:round10');
+    expect(classifyProblem('70 − 20', 'sub')).toContain('sub:round10');
     expect(classifyProblem('56 ÷ 8', 'div')).toEqual(
       expect.arrayContaining(['op:div', 'div:table:8', 'div:hard-divisor']),
     );
+    expect(classifyProblem('120 ÷ 10', 'div')).toContain('div:round10');
     expect(classifyProblem('47 + 38 × 2', 'chain')).toEqual(
       expect.arrayContaining(['chain:count:2', 'chain:plain', 'chain:mixed', 'chain:has:+', 'chain:has:*']),
     );
@@ -302,6 +313,45 @@ describe('adaptive sampling', () => {
       if (problem.prompt === '12 + 8 × 2') hits += 1;
     }
     expect(hits).toBeGreaterThan(2);
+  });
+
+  it('keeps 12 × 10 rare even when 12 × 87 is slow', () => {
+    expect(WEIGHTED_SHARE).toBe(0.75);
+    const settings = cloneSettings(defaultSettings());
+    settings.adaptive = true;
+    settings.standard.enabled = { add: false, sub: false, mul: true, div: false };
+    const questions: QuestionRecord[] = [];
+    for (let i = 0; i < 8; i++) {
+      questions.push(timed('6 × 14', 'mul', 1000, 84));
+      questions.push(timed('9 × 13', 'mul', 1100, 117));
+      questions.push(timed('12 × 10', 'mul', 250, 120));
+      questions.push(timed('8 × 10', 'mul', 280, 80));
+      questions.push(timed('12 × 87', 'mul', 3200, 1044));
+    }
+    const profile = buildProfile([session(questions)]);
+    expect(profile.exact.get('12 × 10')?.ema).toBeLessThan(0.9);
+    expect(patternWeight(profile, { prompt: '12 × 10', answer: 120, operation: 'mul' })).toBeLessThan(
+      patternWeight(profile, { prompt: '12 × 87', answer: 1044, operation: 'mul' }) / 8,
+    );
+
+    const adaptiveRng = mulberry32(23);
+    const uniformRng = mulberry32(23);
+    let adaptiveEasy = 0;
+    let uniformEasy = 0;
+    let adaptiveHard = 0;
+    const samples = 1600;
+    const recent: string[] = [];
+    for (let i = 0; i < samples; i++) {
+      const adaptive = generateDrillProblem(settings, adaptiveRng, profile, recent);
+      recent.push(adaptive.prompt);
+      if (classifyProblem(adaptive.prompt, 'mul').includes('mul:round10')) adaptiveEasy += 1;
+      if (adaptive.prompt === '12 × 87') adaptiveHard += 1;
+
+      const uniform = generateStandard(settings.standard, uniformRng);
+      if (classifyProblem(uniform.prompt, 'mul').includes('mul:round10')) uniformEasy += 1;
+    }
+    expect(adaptiveEasy).toBeLessThan(uniformEasy / 2);
+    expect(adaptiveHard).toBeGreaterThan(recent.filter((prompt) => prompt === '12 × 10').length);
   });
 });
 

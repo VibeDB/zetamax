@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { cloneSettings, combinationLabel, defaultSettings, PRESETS, settingsError } from '../src/settings';
+import {
+  cloneSettings,
+  combinationLabel,
+  defaultSettings,
+  loadSettings,
+  matchingPreset,
+  PRESETS,
+  SETTINGS_KEY,
+  settingsError,
+} from '../src/settings';
+function memory(initial: Record<string, string> = {}): Storage {
+  const data = new Map(Object.entries(initial));
+  return {
+    get length() {
+      return data.size;
+    },
+    clear: () => data.clear(),
+    getItem: (key) => data.get(key) ?? null,
+    key: (index) => [...data.keys()][index] ?? null,
+    removeItem: (key) => data.delete(key),
+    setItem: (key, value) => data.set(key, value),
+  };
+}
 
 describe('presets', () => {
   it('uses Zetamac ranges with the left value as divisor and subtrahend', () => {
@@ -59,6 +81,9 @@ describe('combinationLabel', () => {
     expect(combinationLabel(defaultSettings(), false)).toBe('Zetamac');
     expect(combinationLabel({ ...defaultSettings(), durationSec: 30 }, false)).toBe('Zetamac');
     expect(combinationLabel({ ...defaultSettings(), durationSec: null }, false)).toBe('Zetamac');
+    expect(combinationLabel({ ...defaultSettings(), adaptive: true })).toBe('Zetamac · adaptive');
+    expect(combinationLabel({ ...defaultSettings(), durationSec: 60, adaptive: true })).toBe('Zetamac · 60s · adaptive');
+    expect(combinationLabel({ ...defaultSettings(), adaptive: true }, false)).toBe('Zetamac · adaptive');
     const custom = cloneSettings(defaultSettings());
     custom.durationSec = 60;
     custom.standard.enabled.mul = false;
@@ -81,5 +106,27 @@ describe('settingsError', () => {
     settings.standard.enabled = { add: false, sub: false, mul: false, div: true };
     settings.standard.ranges.div = { leftMin: 0, leftMax: 6, rightMin: 0, rightMax: 6 };
     expect(settingsError(settings)).toBeNull();
+  });
+});
+
+describe('adaptive setting compatibility', () => {
+  it('defaults a missing adaptive flag to off and keeps the saved ranges', () => {
+    const saved = defaultSettings();
+    const legacy = {
+      mode: saved.mode,
+      durationSec: saved.durationSec,
+      standard: saved.standard,
+      chain: saved.chain,
+    };
+    const store = memory({ [SETTINGS_KEY]: JSON.stringify(legacy) });
+    const loaded = loadSettings(store);
+    expect(loaded.adaptive).toBe(false);
+    expect(loaded.standard.ranges.add).toEqual(saved.standard.ranges.add);
+    expect(loaded.durationSec).toBe(120);
+  });
+
+  it('keeps the preset match when only adaptive weighting changes', () => {
+    expect(matchingPreset({ ...defaultSettings(), adaptive: true })?.id).toBe('zetamac');
+    expect(defaultSettings().adaptive).toBe(false);
   });
 });

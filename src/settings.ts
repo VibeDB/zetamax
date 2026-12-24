@@ -36,6 +36,7 @@ function standardSettings(standard: StandardConfig, durationSec = 120): Settings
   return {
     mode: 'standard',
     durationSec,
+    adaptive: false,
     standard,
     chain: easyChain(),
   };
@@ -92,6 +93,7 @@ export const PRESETS: Preset[] = [
     settings: {
       mode: 'chain',
       durationSec: 120,
+      adaptive: false,
       standard: zetamacStandard(),
       chain: easyChain(),
     },
@@ -102,6 +104,7 @@ export const PRESETS: Preset[] = [
     settings: {
       mode: 'chain',
       durationSec: 120,
+      adaptive: false,
       standard: zetamacStandard(),
       chain: {
         opCount: 3,
@@ -122,13 +125,24 @@ export function cloneSettings(settings: Settings): Settings {
   return structuredClone(settings);
 }
 
+export function adaptiveEnabled(settings: { adaptive?: boolean }): boolean {
+  return settings.adaptive === true;
+}
+
+export function normalizeSettings(settings: Settings): Settings {
+  const normalized = cloneSettings(settings);
+  normalized.durationSec = durationChoice(settings.durationSec);
+  normalized.adaptive = adaptiveEnabled(settings);
+  return normalized;
+}
+
 export function stableSettingsJson(settings: Settings): string {
-  return `${settings.mode}|${settings.durationSec ?? 'inf'}|${settingsBody(settings)}`;
+  return `${settings.mode}|${settings.durationSec ?? 'inf'}|${adaptiveEnabled(settings) ? 1 : 0}|${settingsBody(settings)}`;
 }
 
 /** Same drill identity as `stableSettingsJson`, ignoring duration so mixed lengths can share a series. */
 export function drillSettingsJson(settings: Settings): string {
-  return `${settings.mode}|${settingsBody(settings)}`;
+  return `${settings.mode}|${adaptiveEnabled(settings) ? 1 : 0}|${settingsBody(settings)}`;
 }
 
 function settingsBody(settings: Settings): string {
@@ -155,7 +169,11 @@ function settingsBody(settings: Settings): string {
 }
 
 export function sameSettings(a: Settings, b: Settings): boolean {
-  return stableSettingsJson(a) === stableSettingsJson(b);
+  return (
+    a.mode === b.mode &&
+    a.durationSec === b.durationSec &&
+    settingsBody(a) === settingsBody(b)
+  );
 }
 
 export function matchingPreset(settings: Settings): Preset | null {
@@ -233,8 +251,7 @@ export function loadSettings(storage: Pick<Storage, 'getItem'>): Settings {
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!isSettings(parsed)) return defaultSettings();
-    const normalized = cloneSettings(parsed);
-    normalized.durationSec = durationChoice(parsed.durationSec);
+    const normalized = normalizeSettings(parsed);
     if (settingsError(normalized)) return defaultSettings();
     return normalized;
   } catch {
@@ -250,6 +267,7 @@ export function isSettings(value: unknown): value is Settings {
   if (!isRecord(value)) return false;
   if (value.mode !== 'standard' && value.mode !== 'chain') return false;
   if (!isStoredDuration(value.durationSec)) return false;
+  if (value.adaptive !== undefined && typeof value.adaptive !== 'boolean') return false;
   if (!isStandardConfig(value.standard) || !isChainConfig(value.chain)) return false;
   return true;
 }
@@ -294,26 +312,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function combinationLabel(settings: Settings, includeDuration = true): string {
   const preset = matchingDrillPreset(settings);
+  const adaptive = adaptiveEnabled(settings) ? ' · adaptive' : '';
   if (preset) {
-    if (!includeDuration || settings.durationSec === preset.settings.durationSec) return preset.name;
-    return `${preset.name} · ${durationText(settings.durationSec)}`;
+    if (!includeDuration || settings.durationSec === preset.settings.durationSec) return `${preset.name}${adaptive}`;
+    return `${preset.name} · ${durationText(settings.durationSec)}${adaptive}`;
   }
   const duration = includeDuration ? ` ${durationText(settings.durationSec)}` : '';
   if (settings.mode === 'chain') {
     const symbols = operatorGlyphs(settings.chain);
     const parens = settings.chain.parentheses ? 'parens' : 'no parens';
-    return `Chains${duration} · ${settings.chain.opCount} ops · ${settings.chain.min}–${settings.chain.max} · ${parens} · ${symbols}`;
+    return `Chains${duration} · ${settings.chain.opCount} ops · ${settings.chain.min}–${settings.chain.max} · ${parens} · ${symbols}${adaptive}`;
   }
   const parts = OPERATIONS.filter((operation) => settings.standard.enabled[operation]).map((operation) => {
     const range = settings.standard.ranges[operation];
     const symbol = operation === 'add' ? '+' : operation === 'sub' ? '−' : operation === 'mul' ? '×' : '÷';
     return `${symbol} ${range.leftMin}–${range.leftMax},${range.rightMin}–${range.rightMax}`;
   });
-  return `Standard${duration} · ${parts.join(' · ')}`;
+  return `Standard${duration} · ${parts.join(' · ')}${adaptive}`;
 }
 
 function matchingDrillPreset(settings: Settings): Preset | null {
-  return PRESETS.find((preset) => drillSettingsJson(preset.settings) === drillSettingsJson(settings)) ?? null;
+  return PRESETS.find((preset) => drillBody(preset.settings) === drillBody(settings)) ?? null;
+}
+
+function drillBody(settings: Settings): string {
+  return `${settings.mode}|${settingsBody(settings)}`;
 }
 
 function durationText(seconds: number | null): string {

@@ -80,7 +80,7 @@ function enabledOperators(config: ChainConfig): Operator[] {
   return OPERATORS.filter((op) => config.operators[op]);
 }
 
-function groupingPossible(config: ChainConfig): boolean {
+export function groupingPossible(config: ChainConfig): boolean {
   const ops = enabledOperators(config);
   const low = ops.some((op) => PREC[op] === 1);
   const high = ops.some((op) => PREC[op] === 2);

@@ -26,6 +26,8 @@ export interface Settings {
   mode: 'standard' | 'chain';
   /** Null is an unlimited drill. */
   durationSec: number | null;
+  /** When true, slower problems and patterns appear more often. Missing saved values mean false. */
+  adaptive: boolean;
   standard: StandardConfig;
   chain: ChainConfig;
 }

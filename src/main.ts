@@ -1,5 +1,5 @@
 import { renderBarChart, renderScoreChart } from './charts';
-import { generateChain } from './chain';
+import { buildProfile, generateDrillProblem, recentProblems } from './adaptive';
 import { drillEnding, durationChoice, escapeAction } from './duration';
 import { formatClock, formatDuration, formatSeconds, formatWhen } from './format';
 import {
@@ -20,7 +20,6 @@ import {
 } from './keyboard-confirm';
 import type { KeyboardAnswer } from './keyboard-confirm';
 import { drillRecap, formatTwoMinuteAverage } from './recap';
-import { generateStandard } from './standard';
 import {
   cloneSettings,
   combinationLabel,
@@ -54,7 +53,9 @@ interface Live {
   startedAt: number;
   endsAt: number;
   questions: QuestionRecord[];
+  adaptiveQuestions: QuestionRecord[];
   current: LiveProblem;
+  distracted: boolean;
 }
 
 const screens: Record<ScreenName, HTMLElement> = {
@@ -67,6 +68,7 @@ const screens: Record<ScreenName, HTMLElement> = {
 const form = must<HTMLFormElement>('settings-form');
 const presetSelect = must<HTMLSelectElement>('preset');
 const durationInput = must<HTMLSelectElement>('duration');
+const adaptiveInput = must<HTMLInputElement>('adaptive-enabled');
 const opCountInput = must<HTMLInputElement>('op-count');
 const operandMinInput = must<HTMLInputElement>('operand-min');
 const operandMaxInput = must<HTMLInputElement>('operand-max');
@@ -200,6 +202,8 @@ window.addEventListener('resize', () => {
   if (screen === 'play') fitEquation();
 });
 document.addEventListener('keydown', onKeyDown, true);
+document.addEventListener('visibilitychange', markDistractedQuestion);
+window.addEventListener('blur', markDistractedQuestion);
 
 show('settings');
 
@@ -281,6 +285,8 @@ function begin(current: Settings): void {
     startedAt: now,
     endsAt: snapshot.durationSec === null ? Number.POSITIVE_INFINITY : now + snapshot.durationSec * 1000,
     questions: [],
+    adaptiveQuestions: [],
+    distracted: false,
     current: {
       prompt: first.prompt,
       answer: first.answer,
@@ -421,12 +427,14 @@ function paintSpoken(text: string): void {
 
 function acceptCurrent(answer: number): void {
   if (!live || live.current.answer !== answer) return;
-  live.questions.push({
+  const record = {
     problem: live.current.prompt,
     operation: live.current.operation,
     timeMs: Math.max(0, Math.round(performance.now() - live.current.shownAt)),
     answer: live.current.answer,
-  });
+  };
+  live.questions.push(record);
+  if (!live.distracted) live.adaptiveQuestions.push(record);
   scoreEl.textContent = String(live.questions.length);
   if (live.settings.durationSec !== null && performance.now() >= live.endsAt) {
     finish('time');
@@ -437,6 +445,7 @@ function acceptCurrent(answer: number): void {
 
 function renderLive(): void {
   if (!live) return;
+  live.distracted = false;
   problemEl.textContent = live.current.prompt;
   answerRejected = false;
   answerInput.value = '';
@@ -533,8 +542,10 @@ function archive(session: Live, completed: boolean): SessionRecord {
 }
 
 function makeProblem(current: Settings): { prompt: string; answer: number; operation: QuestionRecord['operation'] } {
-  if (current.mode === 'chain') return generateChain(current.chain, Math.random);
-  return generateStandard(current.standard, Math.random);
+  const liveQuestions = live?.questions ?? [];
+  const profile = buildProfile(sessions, live?.adaptiveQuestions ?? []);
+  const recent = recentProblems(liveQuestions.map((question) => question.problem));
+  return generateDrillProblem(current, Math.random, profile, recent);
 }
 
 function show(next: ScreenName): void {
@@ -717,7 +728,9 @@ function onFormEdit(event: Event): void {
     if (presetSelect.value === 'custom') return;
     const preset = PRESETS.find((item) => item.id === presetSelect.value);
     if (!preset) return;
+    const adaptive = settings.adaptive;
     settings = cloneSettings(preset.settings);
+    settings.adaptive = adaptive;
     fillForm(settings);
     saveSettings(localStorage, settings);
     formError.textContent = '';
@@ -746,6 +759,7 @@ function buildPresetOptions(): void {
 function fillForm(value: Settings): void {
   filling = true;
   durationInput.value = value.durationSec === null ? 'inf' : String(durationChoice(value.durationSec));
+  adaptiveInput.checked = value.adaptive === true;
   for (const operation of OPERATIONS) {
     const row = opRow(operation);
     field(row, 'enabled').checked = value.standard.enabled[operation];
@@ -789,6 +803,7 @@ function readForm(): Settings {
   return {
     mode,
     durationSec: readDuration(durationInput.value),
+    adaptive: adaptiveInput.checked,
     standard: { enabled, ranges },
     chain: {
       opCount: readNum(opCountInput),
@@ -905,6 +920,11 @@ function sanitize(raw: string): string {
   const digits = raw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
   if (!digits) return negative ? '-' : '';
   return `${negative ? '-' : ''}${digits}`;
+}
+
+function markDistractedQuestion(): void {
+  if (screen !== 'play' || !live) return;
+  if (document.visibilityState === 'hidden' || !document.hasFocus()) live.distracted = true;
 }
 
 function stopTimer(): void {

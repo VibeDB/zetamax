@@ -1,6 +1,6 @@
 import { formatClock } from './format';
 import { formatTwoMinuteAverage, twoMinuteAverage } from './recap';
-import { combinationLabel, drillSettingsJson, isSettings, stableSettingsJson } from './settings';
+import { adaptiveEnabled, combinationLabel, drillSettingsJson, isSettings, stableSettingsJson } from './settings';
 import type { QuestionRecord, SessionRecord } from './types';
 import { OP_LABEL } from './types';
 
@@ -160,6 +160,7 @@ function parseSession(value: unknown): SessionRecord {
   if (!isSettings(value.settings) || value.settings.mode !== value.mode) {
     throw new Error('Invalid session settings.');
   }
+  const settings = { ...value.settings, adaptive: adaptiveEnabled(value.settings) };
   if (!isWhole(value.score) || value.score < 0) throw new Error('Invalid score.');
   if (!isStoredDuration(value.durationSec)) throw new Error('Invalid duration.');
   if (!isWhole(value.elapsedMs) || value.elapsedMs < 0) throw new Error('Invalid elapsed time.');
@@ -171,7 +172,7 @@ function parseSession(value: unknown): SessionRecord {
     id: value.id,
     date: value.date,
     mode: value.mode,
-    settings: value.settings,
+    settings,
     score: value.score,
     durationSec: value.durationSec,
     elapsedMs: value.elapsedMs,

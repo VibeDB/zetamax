@@ -247,6 +247,43 @@ describe('history summaries', () => {
     expect(rows[2]?.count).toBe(2);
     expect(slowestOperations([partialEmpty()])).toEqual([]);
   });
+
+  it('keeps adaptive drills on a separate score series from ordinary runs of the same setup', () => {
+    const ordinary = session({ id: 'plain', date: '2026-12-09T12:00:00.000Z', score: 10, elapsedMs: 120_000 });
+    const adaptiveSettings = { ...defaultSettings(), adaptive: true };
+    const adaptive = session({
+      id: 'adaptive',
+      date: '2026-12-09T12:10:00.000Z',
+      settings: adaptiveSettings,
+      score: 8,
+      elapsedMs: 120_000,
+      questions: [{ problem: '8 × 7', operation: 'mul', timeMs: 1400, answer: 56 }],
+    });
+    const series = scoreSeries([ordinary, adaptive]);
+    expect(series.map((item) => item.label).sort()).toEqual(['Zetamac', 'Zetamac · adaptive']);
+    expect(series.find((item) => item.label === 'Zetamac')?.points.map((point) => point.score)).toEqual([10]);
+    expect(series.find((item) => item.label === 'Zetamac · adaptive')?.points.map((point) => point.score)).toEqual([8]);
+  });
+});
+
+describe('history adaptive compatibility', () => {
+  it('loads older sessions that have no adaptive flag and treats them as ordinary runs', () => {
+    const current = session();
+    const legacySettings = {
+      mode: current.settings.mode,
+      durationSec: current.settings.durationSec,
+      standard: current.settings.standard,
+      chain: current.settings.chain,
+    };
+    const raw = JSON.stringify({
+      version: 1,
+      sessions: [{ ...current, settings: legacySettings }],
+    });
+    const loaded = parseHistory(raw);
+    expect(loaded[0]?.settings.adaptive).toBe(false);
+    expect(loaded[0]?.questions).toEqual(current.questions);
+    expect(scoreSeries(loaded)[0]?.label).toBe('Zetamac');
+  });
 });
 
 function partialEmpty(): SessionRecord {

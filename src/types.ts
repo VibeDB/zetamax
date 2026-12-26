@@ -28,6 +28,8 @@ export interface Settings {
   durationSec: number | null;
   /** When true, slower problems and patterns appear more often. Missing saved values mean false. */
   adaptive: boolean;
+  /** When false, the recap is shown but the session is not saved. Missing saved values mean true. */
+  countInHistory: boolean;
   standard: StandardConfig;
   chain: ChainConfig;
 }

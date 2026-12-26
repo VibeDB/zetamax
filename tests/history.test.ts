@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  countedHistory,
   loadHistory,
   mergeHistory,
   parseHistory,
@@ -9,6 +10,7 @@ import {
   sessionScoreText,
   sessionSignature,
   slowestOperations,
+  twoMinuteChunks,
 } from '../src/history';
 import { defaultSettings } from '../src/settings';
 import type { SessionRecord, Settings } from '../src/types';
@@ -174,16 +176,16 @@ describe('history summaries', () => {
       date: '2026-12-09T12:02:00.000Z',
       settings: { ...defaultSettings(), durationSec: 300 },
       durationSec: 300,
-      score: 150,
       elapsedMs: 300_000,
+      questions: pacedQuestions(150, 2_000),
     });
     const unlimited = session({
       id: 'open',
       date: '2026-12-09T12:03:00.000Z',
       settings: { ...defaultSettings(), durationSec: null },
       durationSec: null,
-      score: 80,
       elapsedMs: 200_000,
+      questions: pacedQuestions(80, 2_500),
     });
     const stopped = session({
       id: 'stopped',
@@ -196,7 +198,13 @@ describe('history summaries', () => {
     const series = scoreSeries([twoMin, sprint, half, long, unlimited, stopped]);
     expect(series).toHaveLength(1);
     expect(series[0]?.label).toBe('Zetamac');
-    expect(series[0]?.points.map((point) => point.score)).toEqual([54, 80, 54, 60, 48, 20 * (120_000 / 45_000)]);
+    const scores = series[0]?.points.map((point) => point.score) ?? [];
+    expect(scores).toContain(54);
+    expect(scores).toContain(80);
+    expect(scores).toContain(20 * (120_000 / 45_000));
+    expect(series[0]?.points.filter((point) => point.title.startsWith('0:00–2:00')).length).toBeGreaterThan(0);
+    expect(series[0]?.points.some((point) => point.title.includes('2:00–4:00'))).toBe(true);
+    expect(series[0]?.points.some((point) => point.title.includes('4:00–5:00'))).toBe(true);
   });
 
   it('shows 2-minute pace on history rows when the raw score is not already a 2-minute result', () => {
@@ -281,11 +289,134 @@ describe('history adaptive compatibility', () => {
     });
     const loaded = parseHistory(raw);
     expect(loaded[0]?.settings.adaptive).toBe(false);
+    expect(loaded[0]?.settings.countInHistory).toBe(true);
     expect(loaded[0]?.questions).toEqual(current.questions);
     expect(scoreSeries(loaded)[0]?.label).toBe('Zetamac');
   });
 });
 
+describe('count in History save', () => {
+  it('skips appending a session when counting is off', () => {
+    const existing = [session({ id: 'kept' })];
+    const next = session({ id: 'practice' });
+    expect(countedHistory(existing, next, true)).toEqual([...existing, next]);
+    expect(countedHistory(existing, next, false)).toEqual(existing);
+  });
+});
+
+describe('2-minute score chunks', () => {
+  it('keeps sessions of 2 minutes or less as one scaled point', () => {
+    const twoMin = session({
+      id: 'two',
+      score: 54,
+      elapsedMs: 120_000,
+      questions: pacedQuestions(54, 120_000 / 54),
+    });
+    const short = session({
+      id: 'short',
+      date: '2026-12-09T12:01:00.000Z',
+      settings: { ...defaultSettings(), durationSec: 30 },
+      durationSec: 30,
+      elapsedMs: 30_000,
+      questions: pacedQuestions(20, 1_500),
+    });
+    expect(twoMinuteChunks(twoMin)).toEqual([
+      { startMs: 0, endMs: 120_000, durationMs: 120_000, score: 54 },
+    ]);
+    const series = scoreSeries([twoMin, short]);
+    expect(series[0]?.points.map((point) => point.score)).toEqual([54, 80]);
+    expect(series[0]?.points.map((point) => point.title)).toEqual(['54 / 2 min', '80 / 2 min']);
+  });
+
+  it('splits a 5-minute session into three 2-minute windows', () => {
+    const long = session({
+      id: 'five',
+      date: '2026-12-09T12:05:00.000Z',
+      settings: { ...defaultSettings(), durationSec: 300 },
+      durationSec: 300,
+      elapsedMs: 300_000,
+      questions: pacedQuestions(150, 2_000),
+    });
+    expect(twoMinuteChunks(long).map((chunk) => [chunk.startMs, chunk.endMs, chunk.score])).toEqual([
+      [0, 120_000, 60],
+      [120_000, 240_000, 60],
+      [240_000, 300_000, 30],
+    ]);
+    const points = scoreSeries([long])[0]?.points ?? [];
+    expect(points.map((point) => point.score)).toEqual([60, 60, 60]);
+    expect(points.map((point) => point.title)).toEqual([
+      '0:00–2:00 · 60 / 2 min',
+      '2:00–4:00 · 60 / 2 min',
+      '4:00–5:00 · 60 / 2 min',
+    ]);
+    expect(points.map((point) => point.t)).toEqual([
+      Date.parse('2026-12-09T12:02:00.000Z'),
+      Date.parse('2026-12-09T12:04:00.000Z'),
+      Date.parse('2026-12-09T12:05:00.000Z'),
+    ]);
+  });
+
+  it('splits a long unlimited session and scales a meaningful remainder', () => {
+    const open = session({
+      id: 'open',
+      date: '2026-12-09T12:03:20.000Z',
+      settings: { ...defaultSettings(), durationSec: null },
+      durationSec: null,
+      elapsedMs: 200_000,
+      questions: pacedQuestions(80, 2_500),
+    });
+    const chunks = twoMinuteChunks(open);
+    expect(chunks).toHaveLength(2);
+    expect(chunks[0]).toMatchObject({ startMs: 0, endMs: 120_000, score: 48 });
+    expect(chunks[1]).toMatchObject({ startMs: 120_000, endMs: 200_000, score: 32 });
+    const points = scoreSeries([open])[0]?.points ?? [];
+    expect(points.map((point) => point.score)).toEqual([48, 48]);
+    expect(points[1]?.title).toBe('2:00–3:20 · 48 / 2 min');
+  });
+
+  it('merges a tiny trailing remainder into the previous chunk', () => {
+    const tail = session({
+      id: 'tail',
+      date: '2026-12-09T12:02:08.000Z',
+      settings: { ...defaultSettings(), durationSec: null },
+      durationSec: null,
+      elapsedMs: 128_000,
+      questions: [...pacedQuestions(60, 2_000), { problem: '99 + 1', operation: 'add', timeMs: 8_000, answer: 100 }],
+    });
+    const chunks = twoMinuteChunks(tail);
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]).toMatchObject({ startMs: 0, endMs: 128_000, score: 61 });
+    const point = scoreSeries([tail])[0]?.points[0];
+    expect(point?.title).toBe('0:00–2:08 · 57.2 / 2 min');
+    expect(point?.score).toBeCloseTo(61 * (120_000 / 128_000), 10);
+  });
+
+  it('skips empty or zero-elapsed sessions and plots 0 for a timed drill with no answers', () => {
+    expect(twoMinuteChunks({ elapsedMs: 0, questions: [] })).toEqual([]);
+    expect(scoreSeries([session({ id: 'zero', score: 0, elapsedMs: 0, questions: [] })])).toEqual([]);
+    const blank = session({
+      id: 'blank',
+      date: '2026-12-09T12:05:00.000Z',
+      settings: { ...defaultSettings(), durationSec: 300 },
+      durationSec: 300,
+      score: 0,
+      elapsedMs: 300_000,
+      questions: [],
+    });
+    expect(twoMinuteChunks(blank).map((chunk) => chunk.score)).toEqual([0, 0, 0]);
+    expect(scoreSeries([blank])[0]?.points.map((point) => point.score)).toEqual([0, 0, 0]);
+  });
+});
+
 function partialEmpty(): SessionRecord {
   return session({ id: 'empty', score: 0, questions: [], completed: true });
+}
+
+function pacedQuestions(count: number, eachMs: number): SessionRecord['questions'] {
+  return Array.from({ length: count }, (_, index) => ({
+    problem: `${index} + 1`,
+    operation: 'add' as const,
+    timeMs: eachMs,
+    answer: index + 1,
+  }));
 }

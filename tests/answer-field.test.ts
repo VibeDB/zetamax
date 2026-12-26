@@ -1,5 +1,7 @@
+/** @vitest-environment jsdom */
+
 import { describe, expect, it } from 'vitest';
-import { answerWidthCh, editsAnswer, readTyped, sanitize } from '../src/answer-field';
+import { answerWidthCh, editsAnswer, readTyped, sanitize, shouldRefocusAnswer } from '../src/answer-field';
 
 describe('sanitize', () => {
   it('keeps a leading minus and digits', () => {
@@ -46,6 +48,23 @@ describe('editsAnswer', () => {
     expect(editsAnswer('Enter')).toBe(false);
     expect(editsAnswer('Escape')).toBe(false);
     expect(editsAnswer('r')).toBe(false);
+  });
+});
+
+describe('shouldRefocusAnswer', () => {
+  it('refocuses when play lost focus without moving to another control', () => {
+    expect(shouldRefocusAnswer(null)).toBe(true);
+    const label = document.createElement('div');
+    expect(shouldRefocusAnswer(label)).toBe(true);
+  });
+
+  it('leaves focus on buttons, inputs, and selects', () => {
+    const button = document.createElement('button');
+    const input = document.createElement('input');
+    const select = document.createElement('select');
+    expect(shouldRefocusAnswer(button)).toBe(false);
+    expect(shouldRefocusAnswer(input)).toBe(false);
+    expect(shouldRefocusAnswer(select)).toBe(false);
   });
 });
 

@@ -1,4 +1,5 @@
 import { formatClock } from './format';
+import { isRecord, isStoredDuration } from './guards';
 import { formatPaceValue, formatTwoMinuteAverage, twoMinuteAverage } from './recap';
 import {
   adaptiveEnabled,
@@ -321,14 +322,6 @@ function parseQuestion(value: unknown): QuestionRecord {
   };
 }
 
-function isStoredDuration(value: unknown): value is number | null {
-  return value === null || (typeof value === 'number' && Number.isInteger(value) && value > 0);
-}
-
 function isWhole(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }

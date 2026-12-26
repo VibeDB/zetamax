@@ -29,6 +29,7 @@ import {
 } from '../src/voice-pcm';
 import { loadVoiceKeys, loadVoicePrefs, saveVoiceKey, saveVoicePrefs, VOICE_KEYS_KEY, VOICE_PREFS_KEY } from '../src/voice-prefs';
 import type { SessionRecord } from '../src/types';
+import { memory } from './memory';
 
 describe('voice preferences stay out of drills', () => {
   it('stores the engine and API keys apart from settings and history', () => {
@@ -257,19 +258,5 @@ function session(settings: SessionRecord['settings']): SessionRecord {
     elapsedMs: 120000,
     completed: true,
     questions: [{ problem: '2 + 2', operation: 'add', timeMs: 500, answer: 4 }],
-  };
-}
-
-function memory(initial: Record<string, string> = {}): Storage {
-  const data = new Map(Object.entries(initial));
-  return {
-    get length() {
-      return data.size;
-    },
-    clear: () => data.clear(),
-    getItem: (key) => data.get(key) ?? null,
-    key: (index) => [...data.keys()][index] ?? null,
-    removeItem: (key) => data.delete(key),
-    setItem: (key, value) => data.set(key, value),
   };
 }

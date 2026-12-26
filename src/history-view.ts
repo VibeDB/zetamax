@@ -11,6 +11,7 @@ import {
   sessionScoreText,
   slowestOperations,
 } from './history';
+import { formatPaceValue } from './recap';
 import { combinationLabel } from './settings';
 import type { QuestionRecord, SessionRecord } from './types';
 import { OP_LABEL } from './types';
@@ -41,11 +42,6 @@ export interface HistoryView {
   showMoreRank(): void;
   exportSessions(): void;
   importSessions(): void;
-}
-
-export function formatDifficulty(score: number): string {
-  const rounded = Math.round(score * 10) / 10;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
 export function rankOperationValue(value: string): QuestionRecord['operation'] | 'all' {
@@ -214,7 +210,7 @@ function rankRow(row: RankedProblem): HTMLTableRowElement {
   tr.append(
     problem,
     cell(String(row.answer)),
-    cell(`${formatDifficulty(row.relativeScore)}×`),
+    cell(`${formatPaceValue(row.relativeScore)}×`),
     cell(formatSeconds(row.avgMs)),
     cell(String(row.observations)),
   );

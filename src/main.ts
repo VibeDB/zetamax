@@ -1,4 +1,4 @@
-import { createAnswerField, editsAnswer, readTyped } from './answer-field';
+import { createAnswerField, editsAnswer, readTyped, shouldRefocusAnswer } from './answer-field';
 import { escapeAction } from './duration';
 import { createDrillSession } from './drill-session';
 import type { DrillSession, Live } from './drill-session';
@@ -222,8 +222,11 @@ voiceLiveOff.addEventListener('click', () => {
 answerInput.addEventListener('input', onAnswer);
 answerInput.addEventListener('keyup', () => answerField.placeCaret());
 answerInput.addEventListener('click', () => answerField.placeCaret());
-answerInput.addEventListener('blur', () => {
-  if (screen === 'play') requestAnimationFrame(() => answerInput.focus());
+answerInput.addEventListener('blur', (event) => {
+  if (screen !== 'play' || !shouldRefocusAnswer(event.relatedTarget)) return;
+  requestAnimationFrame(() => {
+    if (screen === 'play') answerInput.focus();
+  });
 });
 document.addEventListener('selectionchange', () => {
   if (screen === 'play' && document.activeElement === answerInput) answerField.placeCaret();

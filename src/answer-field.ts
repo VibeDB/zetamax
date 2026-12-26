@@ -30,6 +30,15 @@ export interface AnswerField {
   paintSpoken(text: string): void;
 }
 
+const INTERACTIVE_FOCUS =
+  'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
+
+/** Refocus the answer field only when play lost focus without moving to another control. */
+export function shouldRefocusAnswer(relatedTarget: EventTarget | null): boolean {
+  if (!(relatedTarget instanceof Element)) return true;
+  return relatedTarget.closest(INTERACTIVE_FOCUS) === null;
+}
+
 /** Keep a leading minus and digits, drop other characters, and strip extra leading zeros. */
 export function sanitize(raw: string): string {
   const negative = raw.startsWith('-');

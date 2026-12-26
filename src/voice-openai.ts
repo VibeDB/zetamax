@@ -1,4 +1,4 @@
-import { tapPcm, openDenoisedMic } from './voice-audio';
+import { startMicTap } from './voice-audio';
 import type { DenoisedMic, PcmTap } from './voice-audio';
 import { cloudVoiceError, deepgramCloseKind, openaiFailureKind, openaiProtocols, openaiSessionUpdate, OPENAI_REALTIME_URL } from './voice-cloud';
 import { createOpenAIGate, openaiSpeechStarted, pushOpenAIGate, resetOpenAIGate } from './voice-gate';
@@ -44,16 +44,13 @@ export class OpenAISession implements VoiceSession {
       if (kind === 'ok') return;
       this.fail(cloudVoiceError('OpenAI', kind === 'key' ? 'key' : 'network'));
     };
-    this.mic = await openDenoisedMic();
-    if (this.stopping) {
+    const captured = await startMicTap((frame) => this.send(frame), () => this.stopping);
+    if (!captured) {
       await this.release();
       return;
     }
-    this.tap = await tapPcm(this.mic, (frame) => this.send(frame));
-    if (this.stopping) {
-      await this.release();
-      return;
-    }
+    this.mic = captured.mic;
+    this.tap = captured.tap;
     this.host.onStatus({ phase: 'listening', progress: null, heard: '', message: 'Listening' });
   }
 
@@ -128,19 +125,26 @@ export class OpenAISession implements VoiceSession {
 
 function waitOpen(socket: WebSocket): Promise<void> {
   return new Promise((resolve, reject) => {
-    socket.addEventListener('open', () => resolve(), { once: true });
-    socket.addEventListener(
-      'error',
-      () => reject(new Error(cloudVoiceError('OpenAI', 'network'))),
-      { once: true },
-    );
-    socket.addEventListener(
-      'close',
-      (event) => {
-        const kind = deepgramCloseKind(event.code, event.reason);
-        reject(new Error(cloudVoiceError('OpenAI', kind === 'key' ? 'key' : 'network')));
-      },
-      { once: true },
-    );
+    const cleanup = () => {
+      socket.removeEventListener('open', onOpen);
+      socket.removeEventListener('error', onError);
+      socket.removeEventListener('close', onClose);
+    };
+    const onOpen = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error(cloudVoiceError('OpenAI', 'network')));
+    };
+    const onClose = (event: Event) => {
+      cleanup();
+      const kind = deepgramCloseKind((event as CloseEvent).code, (event as CloseEvent).reason);
+      reject(new Error(cloudVoiceError('OpenAI', kind === 'key' ? 'key' : 'network')));
+    };
+    socket.addEventListener('open', onOpen);
+    socket.addEventListener('error', onError);
+    socket.addEventListener('close', onClose);
   });
 }

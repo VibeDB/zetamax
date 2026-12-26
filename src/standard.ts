@@ -1,6 +1,6 @@
 import { randInt } from './rng';
 import type { Rng } from './rng';
-import type { Operation, RangePair, StandardConfig } from './types';
+import type { Operation, Operator, RangePair, StandardConfig } from './types';
 import { OPERATIONS } from './types';
 
 export interface StandardProblem {
@@ -9,11 +9,18 @@ export interface StandardProblem {
   operation: Operation;
 }
 
+export const OPERATOR_GLYPH: Record<Operator, string> = {
+  '+': '+',
+  '-': '−',
+  '*': '×',
+  '/': '÷',
+};
+
 export const SYMBOL: Record<Operation, string> = {
-  add: '+',
-  sub: '−',
-  mul: '×',
-  div: '÷',
+  add: OPERATOR_GLYPH['+'],
+  sub: OPERATOR_GLYPH['-'],
+  mul: OPERATOR_GLYPH['*'],
+  div: OPERATOR_GLYPH['/'],
 };
 
 function rangeOf(config: StandardConfig, operation: Operation): RangePair {

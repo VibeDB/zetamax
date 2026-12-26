@@ -78,6 +78,35 @@ async function buildMic(stream: MediaStream, context: AudioContext): Promise<Den
   };
 }
 
+export interface MicTap {
+  mic: DenoisedMic;
+  tap: PcmTap;
+}
+
+/** Open the mic and start PCM frames, tearing both down if `aborted` becomes true. */
+export async function startMicTap(
+  onFrame: (frame: Float32Array) => void,
+  aborted: () => boolean,
+): Promise<MicTap | null> {
+  const mic = await openDenoisedMic();
+  if (aborted()) {
+    await mic.stop();
+    return null;
+  }
+  try {
+    const tap = await tapPcm(mic, onFrame);
+    if (aborted()) {
+      tap.stop();
+      await mic.stop();
+      return null;
+    }
+    return { mic, tap };
+  } catch (error) {
+    await mic.stop().catch(() => undefined);
+    throw error;
+  }
+}
+
 /** 16 kHz mono frames from the denoised graph, via an AudioWorklet. */
 export async function tapPcm(mic: DenoisedMic, onFrame: (frame: Float32Array) => void): Promise<PcmTap> {
   await mic.context.audioWorklet.addModule(absoluteAsset(PCM_WORKLET));

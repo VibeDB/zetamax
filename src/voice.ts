@@ -58,6 +58,7 @@ export class VoiceInput {
   private sessionToken = 0;
   private opening = false;
   private session: VoiceSession | null = null;
+  private pendingStart: number | null = null;
   private lifetime = new AbortController();
   private snapshot: VoiceSnapshot = idleSnapshot();
   private readonly digits: SpokenDigits;
@@ -85,10 +86,6 @@ export class VoiceInput {
       (id) => window.clearTimeout(id),
       () => this.digits.abandon(),
     );
-  }
-
-  current(): VoiceSnapshot {
-    return this.snapshot;
   }
 
   /**
@@ -138,9 +135,17 @@ export class VoiceInput {
       this.session.stop();
       this.session = null;
     }
-    if (this.opening) return;
+    if (this.opening) {
+      this.pendingStart = target;
+      return;
+    }
+    await this.openCurrent(target);
+  }
+
+  private async openCurrent(target: number): Promise<void> {
     const token = this.sessionToken;
     this.opening = true;
+    this.target = target;
     try {
       const session = await this.open(this.engineId, this.host(token), this.readKeys(), this.lifetime.signal);
       if (!this.stillCurrent(token)) {
@@ -159,7 +164,12 @@ export class VoiceInput {
       this.session = null;
       this.publish(errorSnapshot(error));
     } finally {
-      if (token === this.sessionToken) this.opening = false;
+      if (token === this.sessionToken) {
+        this.opening = false;
+        const pending = this.pendingStart;
+        this.pendingStart = null;
+        if (pending !== null && this.listening && this.enabled) await this.start(pending);
+      }
     }
   }
 
@@ -184,6 +194,7 @@ export class VoiceInput {
     this.dropSpoken();
     this.listening = false;
     this.opening = false;
+    this.pendingStart = null;
     this.sessionToken += 1;
     this.target = null;
     this.follow = emptyFollow();
@@ -209,6 +220,7 @@ export class VoiceInput {
     this.dropSpoken();
     this.listening = false;
     this.opening = false;
+    this.pendingStart = null;
     this.sessionToken += 1;
     this.target = null;
     this.follow = emptyFollow();
@@ -242,7 +254,7 @@ export class VoiceInput {
     if (engine === 'whisper') {
       const { prepareWhisper } = await import('./voice-whisper');
       if (signal.aborted || !this.enabled || engine !== this.engineId) return;
-      await prepareWhisper((snapshot) => this.publishIfIdle(snapshot, engine));
+      await prepareWhisper((snapshot) => this.publishIfIdle(snapshot, engine), signal);
       return;
     }
     if (engine === 'vosk') {
@@ -302,7 +314,7 @@ async function openSession(
 ): Promise<VoiceSession> {
   if (engine === 'whisper') {
     const { WhisperSession } = await import('./voice-whisper');
-    return new WhisperSession(host);
+    return new WhisperSession(host, signal);
   }
   if (engine === 'deepgram') {
     const { DeepgramSession } = await import('./voice-deepgram');

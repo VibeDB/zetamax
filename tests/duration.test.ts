@@ -3,20 +3,7 @@ import { drillEnding, escapeAction, nearestDuration } from '../src/duration';
 import { scoreSeries, sessionScoreText } from '../src/history';
 import { defaultSettings, loadSettings } from '../src/settings';
 import type { SessionRecord, Settings } from '../src/types';
-
-function memory(initial: Record<string, string> = {}): Storage {
-  const data = new Map(Object.entries(initial));
-  return {
-    get length() {
-      return data.size;
-    },
-    clear: () => data.clear(),
-    getItem: (key) => data.get(key) ?? null,
-    key: (index) => [...data.keys()][index] ?? null,
-    removeItem: (key) => data.delete(key),
-    setItem: (key, value) => data.set(key, value),
-  };
-}
+import { memory } from './memory';
 
 describe('nearestDuration', () => {
   it('keeps an exact option and uses 120 s as the default', () => {

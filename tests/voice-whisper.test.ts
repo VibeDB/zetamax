@@ -13,14 +13,16 @@ vi.mock('../src/voice-audio', () => ({
       stop(): void {},
     };
   },
-  openDenoisedMic: async () => ({
-    context: {},
-    output: {},
-    rnnoise: false,
-    stop: async () => undefined,
-  }),
-  tapPcm: async () => ({
-    stop(): void {},
+  startMicTap: async () => ({
+    mic: {
+      context: {},
+      output: {},
+      rnnoise: false,
+      stop: async () => undefined,
+    },
+    tap: {
+      stop(): void {},
+    },
   }),
 }));
 
@@ -56,10 +58,13 @@ describe('whisper transcripts', () => {
 
     const { WhisperSession } = await import('../src/voice-whisper');
     const heard: string[] = [];
-    const session = new WhisperSession({
-      onTranscript: (text) => heard.push(text),
-      onStatus: () => undefined,
-    });
+    const session = new WhisperSession(
+      {
+        onTranscript: (text) => heard.push(text),
+        onStatus: () => undefined,
+      },
+      new AbortController().signal,
+    );
     await session.start();
     const emit = utterances[0];
     if (!emit) throw new Error('Whisper did not start a segmenter.');
@@ -72,5 +77,50 @@ describe('whisper transcripts', () => {
     session.reset();
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(heard).toEqual(['quatre', 'cinq']);
+  });
+});
+
+describe('whisper model load', () => {
+  afterEach(() => {
+    utterances.length = 0;
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    vi.doUnmock('@huggingface/transformers');
+  });
+
+  it('lets a later enable finish after the first wait is aborted', async () => {
+    let releaseDownload: (() => void) | undefined;
+    const downloadGate = new Promise<void>((resolve) => {
+      releaseDownload = resolve;
+    });
+
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',
+      maxTouchPoints: 0,
+    });
+    vi.doMock('@huggingface/transformers', () => ({
+      env: {
+        allowLocalModels: false,
+        useBrowserCache: true,
+        backends: { onnx: { wasm: { numThreads: 1, wasmPaths: '' } } },
+      },
+      pipeline: async () => {
+        await downloadGate;
+        return async () => ({ text: '' });
+      },
+    }));
+
+    const { prepareWhisper } = await import('../src/voice-whisper');
+    const first = new AbortController();
+    const firstWait = prepareWhisper(() => undefined, first.signal);
+    first.abort();
+    await expect(firstWait).rejects.toMatchObject({ name: 'AbortError' });
+
+    const second = new AbortController();
+    const statuses: string[] = [];
+    const secondWait = prepareWhisper((snapshot) => statuses.push(snapshot.message), second.signal);
+    releaseDownload?.();
+    await secondWait;
+    expect(statuses).toContain('French model ready');
   });
 });

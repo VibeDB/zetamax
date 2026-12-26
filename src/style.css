@@ -532,6 +532,29 @@ input.answer:focus-visible {
   margin-top: 0.7rem;
 }
 
+.rank-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  margin: 0.7rem 0 0.4rem;
+}
+
+.field-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.field-inline select {
+  min-width: 10rem;
+}
+
+.rank-table {
+  margin-top: 0.4rem;
+}
+
 .sessions {
   width: 100%;
   border-collapse: collapse;

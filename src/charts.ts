@@ -9,7 +9,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 export function renderScoreChart(host: HTMLElement, series: ScoreSeries[]): void {
   host.replaceChildren();
   if (series.length === 0) {
-    host.append(note('Finish a session to see 2-minute pace over time.'));
+    host.append(note('Finish a session to see 2-minute chunks over time.'));
     return;
   }
 
@@ -30,7 +30,7 @@ export function renderScoreChart(host: HTMLElement, series: ScoreSeries[]): void
   const svg = svgEl('svg', {
     viewBox: `0 0 ${width} ${height}`,
     role: 'img',
-    'aria-label': '2-minute pace over time for each setup',
+    'aria-label': '2-minute chunks over time for each setup',
   });
 
   for (let value = 0; value <= max + step / 10; value += step) {
@@ -57,8 +57,12 @@ export function renderScoreChart(host: HTMLElement, series: ScoreSeries[]): void
 
   shown.forEach((item, index) => {
     const color = COLORS[index % COLORS.length] ?? COLORS[0]!;
+    const rawX = item.points.map((point, pointIndex) =>
+      xAt(point.t, pointIndex, item.points.length, minT, maxT, innerW),
+    );
+    const spreadX = spreadChartX(rawX, 0, innerW);
     const coords = item.points.map((point, pointIndex) => {
-      const x = pad.left + xAt(point.t, pointIndex, item.points.length, minT, maxT, innerW);
+      const x = pad.left + (spreadX[pointIndex] ?? rawX[pointIndex] ?? 0);
       const y = pad.top + innerH - (point.score / max) * innerH;
       return { x, y, title: point.title };
     });
@@ -199,6 +203,36 @@ function xAt(t: number, index: number, count: number, minT: number, maxT: number
     return (index / (count - 1)) * width;
   }
   return ((t - minT) / (maxT - minT)) * width;
+}
+
+/** Keep consecutive chunk points readable when a long session is tiny on a multi-day axis. */
+export function spreadChartX(xs: readonly number[], minX: number, maxX: number, gap = 16): number[] {
+  if (xs.length <= 1) return [...xs];
+  const out = [...xs];
+  for (let i = 1; i < out.length; i++) {
+    const previous = out[i - 1] ?? minX;
+    const current = out[i] ?? previous;
+    if (current < previous + gap) out[i] = previous + gap;
+  }
+  const last = out[out.length - 1] ?? maxX;
+  if (last <= maxX) return out;
+  const overflow = last - maxX;
+  const slack = (out[0] ?? minX) - minX;
+  const shift = Math.min(overflow, Math.max(0, slack));
+  if (shift > 0) {
+    for (let i = 0; i < out.length; i++) out[i] = (out[i] ?? 0) - shift;
+  }
+  const shiftedLast = out[out.length - 1] ?? maxX;
+  if (shiftedLast <= maxX) return out;
+  const origin = out[0] ?? minX;
+  const span = shiftedLast - origin;
+  const available = maxX - origin;
+  if (span <= 0 || available <= 0) return out;
+  const scale = available / span;
+  for (let i = 0; i < out.length; i++) {
+    out[i] = origin + ((out[i] ?? origin) - origin) * scale;
+  }
+  return out;
 }
 
 function lastTime(series: ScoreSeries): number {

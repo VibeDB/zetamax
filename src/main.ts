@@ -1,8 +1,10 @@
 import { renderBarChart, renderScoreChart } from './charts';
-import { buildProfile, generateDrillProblem, recentProblems } from './adaptive';
+import { buildProfile, generateDrillProblem, rankedProblems, recentProblems } from './adaptive';
+import type { RankedProblem } from './adaptive';
 import { drillEnding, durationChoice, escapeAction } from './duration';
 import { formatClock, formatDuration, formatSeconds, formatWhen } from './format';
 import {
+  countedHistory,
   loadHistory,
   mergeHistory,
   parseHistory,
@@ -23,6 +25,7 @@ import { drillRecap, formatTwoMinuteAverage } from './recap';
 import {
   cloneSettings,
   combinationLabel,
+  countInHistoryEnabled,
   loadSettings,
   matchingPreset,
   PRESETS,
@@ -30,7 +33,7 @@ import {
   settingsError,
 } from './settings';
 import type { QuestionRecord, SessionRecord, Settings } from './types';
-import { OPERATIONS, OPERATORS } from './types';
+import { OPERATIONS, OPERATORS, OP_LABEL } from './types';
 import type { Operation, Operator } from './types';
 import { isCloudEngine, loadVoiceKeys, loadVoicePrefs, saveVoiceKey, saveVoicePrefs } from './voice-prefs';
 import type { VoiceEngineId } from './voice-prefs';
@@ -69,6 +72,7 @@ const form = must<HTMLFormElement>('settings-form');
 const presetSelect = must<HTMLSelectElement>('preset');
 const durationInput = must<HTMLSelectElement>('duration');
 const adaptiveInput = must<HTMLInputElement>('adaptive-enabled');
+const countInHistoryInput = must<HTMLInputElement>('count-in-history');
 const opCountInput = must<HTMLInputElement>('op-count');
 const operandMinInput = must<HTMLInputElement>('operand-min');
 const operandMaxInput = must<HTMLInputElement>('operand-max');
@@ -98,6 +102,7 @@ const timerEl = must('timer');
 const endScore = must('end-score');
 const endDetail = must('end-detail');
 const endPace = must('end-pace');
+const endHistoryNote = must('end-history-note');
 const endOps = must('end-ops');
 const endSlow = must('end-slow');
 const againButton = must<HTMLButtonElement>('again');
@@ -110,6 +115,10 @@ const importFile = must<HTMLInputElement>('import-file');
 const historyMessage = must('history-message');
 const scoreChart = must('score-chart');
 const barChart = must('bar-chart');
+const rankOperation = must<HTMLSelectElement>('rank-operation');
+const rankOrder = must<HTMLSelectElement>('rank-order');
+const problemRank = must('problem-rank');
+const rankMoreButton = must<HTMLButtonElement>('rank-more');
 const sessionList = must('session-list');
 
 let settings = loadSettings(localStorage);
@@ -124,6 +133,8 @@ let voiceEnabled = loadVoiceEnabled(localStorage);
 let voicePrefs = loadVoicePrefs(localStorage);
 let voiceView: VoiceSnapshot = { phase: 'idle', progress: null, heard: '', message: '' };
 let minusWidth: { font: string; ch: number } | null = null;
+const RANK_PAGE = 20;
+let rankShown = RANK_PAGE;
 
 const voice = new VoiceInput(
   (snapshot) => {
@@ -150,6 +161,18 @@ historyBackButton.addEventListener('click', () => show('settings'));
 exportButton.addEventListener('click', exportSessions);
 importButton.addEventListener('click', () => importFile.click());
 importFile.addEventListener('change', importSessions);
+rankOperation.addEventListener('change', () => {
+  rankShown = RANK_PAGE;
+  renderProblemRank();
+});
+rankOrder.addEventListener('change', () => {
+  rankShown = RANK_PAGE;
+  renderProblemRank();
+});
+rankMoreButton.addEventListener('click', () => {
+  rankShown += RANK_PAGE;
+  renderProblemRank();
+});
 voiceInput.checked = voiceEnabled;
 voiceEngine.value = voicePrefs.engine;
 voice.setEngine(voicePrefs.engine);
@@ -477,6 +500,7 @@ function renderEnd(session: SessionRecord): void {
   const pace = formatTwoMinuteAverage(session.score, session.elapsedMs);
   endPace.hidden = pace === null;
   endPace.textContent = pace ?? '';
+  endHistoryNote.hidden = countInHistoryEnabled(session.settings);
   if (recap.score === 0) {
     endDetail.textContent = emptyDetail(session);
     return;
@@ -532,11 +556,14 @@ function archive(session: Live, completed: boolean): SessionRecord {
     completed,
     questions: session.questions.map((question) => ({ ...question })),
   };
-  sessions = [...sessions, record];
-  try {
-    saveHistory(localStorage, sessions);
-  } catch {
-    // The run stays available until the page is closed.
+  const count = countInHistoryEnabled(session.settings);
+  sessions = countedHistory(sessions, record, count);
+  if (count) {
+    try {
+      saveHistory(localStorage, sessions);
+    } catch {
+      // The run stays available until the page is closed.
+    }
   }
   return record;
 }
@@ -563,6 +590,7 @@ function show(next: ScreenName): void {
     againButton.focus();
   } else {
     historyMessage.textContent = '';
+    rankShown = RANK_PAGE;
     renderHistory();
     historyBackButton.focus();
   }
@@ -573,6 +601,7 @@ function show(next: ScreenName): void {
 function renderHistory(): void {
   renderScoreChart(scoreChart, scoreSeries(sessions));
   renderBarChart(barChart, slowestOperations(sessions));
+  renderProblemRank();
   sessionList.replaceChildren();
   if (sessions.length === 0) {
     const empty = document.createElement('p');
@@ -606,6 +635,70 @@ function renderHistory(): void {
   }
   table.append(head, body);
   sessionList.append(table);
+}
+
+function renderProblemRank(): void {
+  problemRank.replaceChildren();
+  const operation = rankOperationValue(rankOperation.value);
+  const order = rankOrder.value === 'easiest' ? 'easiest' : 'hardest';
+  const rows = rankedProblems(sessions, { operation, order });
+  if (rows.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'note';
+    empty.textContent =
+      sessions.length === 0 ? 'Answer a few problems to rank them by difficulty.' : 'No matching problems yet.';
+    problemRank.append(empty);
+    rankMoreButton.hidden = true;
+    return;
+  }
+
+  const shown = rows.slice(0, rankShown);
+  const table = document.createElement('table');
+  table.className = 'sessions rank-table';
+  const head = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  for (const label of ['Problem', 'Answer', 'Difficulty', 'Average', 'Seen']) {
+    const header = document.createElement('th');
+    header.textContent = label;
+    headRow.append(header);
+  }
+  head.append(headRow);
+  const body = document.createElement('tbody');
+  for (const row of shown) {
+    body.append(rankRow(row));
+  }
+  table.append(head, body);
+  problemRank.append(table);
+  rankMoreButton.hidden = shown.length >= rows.length;
+}
+
+function rankRow(row: RankedProblem): HTMLTableRowElement {
+  const tr = document.createElement('tr');
+  const problem = document.createElement('td');
+  const text = document.createElement('div');
+  text.textContent = row.problem;
+  const kind = document.createElement('div');
+  kind.className = 'setup';
+  kind.textContent = OP_LABEL[row.operation];
+  problem.append(text, kind);
+  tr.append(
+    problem,
+    cell(String(row.answer)),
+    cell(`${formatDifficulty(row.relativeScore)}×`),
+    cell(formatSeconds(row.avgMs)),
+    cell(String(row.observations)),
+  );
+  return tr;
+}
+
+function formatDifficulty(score: number): string {
+  const rounded = Math.round(score * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function rankOperationValue(value: string): QuestionRecord['operation'] | 'all' {
+  if (value === 'add' || value === 'sub' || value === 'mul' || value === 'div' || value === 'chain') return value;
+  return 'all';
 }
 
 function setupCell(session: SessionRecord): HTMLTableCellElement {
@@ -729,8 +822,10 @@ function onFormEdit(event: Event): void {
     const preset = PRESETS.find((item) => item.id === presetSelect.value);
     if (!preset) return;
     const adaptive = settings.adaptive;
+    const countInHistory = countInHistoryEnabled(settings);
     settings = cloneSettings(preset.settings);
     settings.adaptive = adaptive;
+    settings.countInHistory = countInHistory;
     fillForm(settings);
     saveSettings(localStorage, settings);
     formError.textContent = '';
@@ -760,6 +855,7 @@ function fillForm(value: Settings): void {
   filling = true;
   durationInput.value = value.durationSec === null ? 'inf' : String(durationChoice(value.durationSec));
   adaptiveInput.checked = value.adaptive === true;
+  countInHistoryInput.checked = countInHistoryEnabled(value);
   for (const operation of OPERATIONS) {
     const row = opRow(operation);
     field(row, 'enabled').checked = value.standard.enabled[operation];
@@ -804,6 +900,7 @@ function readForm(): Settings {
     mode,
     durationSec: readDuration(durationInput.value),
     adaptive: adaptiveInput.checked,
+    countInHistory: countInHistoryInput.checked,
     standard: { enabled, ranges },
     chain: {
       opCount: readNum(opCountInput),

@@ -1,6 +1,13 @@
 import { formatClock } from './format';
-import { formatTwoMinuteAverage, twoMinuteAverage } from './recap';
-import { adaptiveEnabled, combinationLabel, drillSettingsJson, isSettings, stableSettingsJson } from './settings';
+import { formatPaceValue, formatTwoMinuteAverage, twoMinuteAverage } from './recap';
+import {
+  adaptiveEnabled,
+  combinationLabel,
+  countInHistoryEnabled,
+  drillSettingsJson,
+  isSettings,
+  stableSettingsJson,
+} from './settings';
 import type { QuestionRecord, SessionRecord } from './types';
 import { OP_LABEL } from './types';
 
@@ -80,6 +87,15 @@ export function saveHistory(storage: Pick<Storage, 'setItem'>, sessions: Session
   storage.setItem(HISTORY_KEY, serializeHistory(sessions));
 }
 
+/** Keep the in-memory list unchanged when the drill was not counted. */
+export function countedHistory(
+  sessions: SessionRecord[],
+  record: SessionRecord,
+  count: boolean,
+): SessionRecord[] {
+  return count ? [...sessions, record] : sessions;
+}
+
 export interface ScorePoint {
   t: number;
   score: number;
@@ -92,23 +108,109 @@ export interface ScoreSeries {
   points: ScorePoint[];
 }
 
+const TWO_MINUTES_MS = 120_000;
+/** Remainders shorter than this merge into the previous chunk so a few seconds cannot spike the chart. */
+export const MIN_CHUNK_MS = 30_000;
+
+export interface TimeChunk {
+  startMs: number;
+  endMs: number;
+  durationMs: number;
+  score: number;
+}
+
 export function scoreSeries(sessions: SessionRecord[]): ScoreSeries[] {
   const groups = new Map<string, ScoreSeries>();
   const ordered = sessions.slice().sort((a, b) => a.date.localeCompare(b.date));
   for (const session of ordered) {
-    const pace = twoMinuteAverage(session.score, session.elapsedMs);
-    const title = formatTwoMinuteAverage(session.score, session.elapsedMs);
-    if (pace === null || title === null) continue;
+    const points = sessionScorePoints(session);
+    if (points.length === 0) continue;
     const key = drillSettingsJson(session.settings);
     let series = groups.get(key);
     if (!series) {
       series = { key, label: combinationLabel(session.settings, false), points: [] };
       groups.set(key, series);
     }
-    const t = Date.parse(session.date);
-    series.points.push({ t: Number.isNaN(t) ? 0 : t, score: pace, title });
+    series.points.push(...points);
+  }
+  for (const series of groups.values()) {
+    series.points.sort((a, b) => a.t - b.t);
   }
   return [...groups.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export function sessionScorePoints(session: SessionRecord): ScorePoint[] {
+  if (!Number.isFinite(session.elapsedMs) || session.elapsedMs <= 0) return [];
+  const ended = Date.parse(session.date);
+  const tEnd = Number.isNaN(ended) ? 0 : ended;
+  if (session.elapsedMs <= TWO_MINUTES_MS) {
+    const pace = twoMinuteAverage(session.score, session.elapsedMs);
+    const title = formatTwoMinuteAverage(session.score, session.elapsedMs);
+    if (pace === null || title === null) return [];
+    return [{ t: tEnd, score: pace, title }];
+  }
+
+  const startedAt = tEnd - session.elapsedMs;
+  return twoMinuteChunks(session).flatMap((chunk) => {
+    const pace = twoMinuteAverage(chunk.score, chunk.durationMs);
+    if (pace === null) return [];
+    const window = `${formatClock(chunk.startMs)}–${formatClock(chunk.endMs)}`;
+    return [
+      {
+        t: startedAt + chunk.endMs,
+        score: pace,
+        title: `${window} · ${formatPaceValue(pace)} / 2 min`,
+      },
+    ];
+  });
+}
+
+/** Split a session longer than 2 minutes into consecutive 2-minute windows. */
+export function twoMinuteChunks(session: Pick<SessionRecord, 'elapsedMs' | 'questions'>): TimeChunk[] {
+  const elapsed = session.elapsedMs;
+  if (!Number.isFinite(elapsed) || elapsed <= 0) return [];
+  if (elapsed <= TWO_MINUTES_MS) {
+    return [{ startMs: 0, endMs: elapsed, durationMs: elapsed, score: session.questions.length }];
+  }
+
+  const scores: number[] = [];
+  let cursor = 0;
+  for (const question of session.questions) {
+    cursor += Math.max(0, question.timeMs);
+    const index = chunkIndex(cursor, elapsed);
+    scores[index] = (scores[index] ?? 0) + 1;
+  }
+
+  const lastIndex = Math.max(0, Math.ceil(elapsed / TWO_MINUTES_MS) - 1);
+  const chunks: TimeChunk[] = [];
+  for (let index = 0; index <= lastIndex; index++) {
+    const startMs = index * TWO_MINUTES_MS;
+    const endMs = Math.min(elapsed, (index + 1) * TWO_MINUTES_MS);
+    chunks.push({
+      startMs,
+      endMs,
+      durationMs: endMs - startMs,
+      score: scores[index] ?? 0,
+    });
+  }
+
+  if (chunks.length >= 2) {
+    const tail = chunks[chunks.length - 1]!;
+    if (tail.durationMs < MIN_CHUNK_MS) {
+      const previous = chunks[chunks.length - 2]!;
+      previous.endMs = tail.endMs;
+      previous.durationMs = previous.endMs - previous.startMs;
+      previous.score += tail.score;
+      chunks.pop();
+    }
+  }
+  return chunks;
+}
+
+function chunkIndex(answeredAt: number, elapsedMs: number): number {
+  const t = Math.min(Math.max(answeredAt, 0), elapsedMs);
+  if (t <= 0) return 0;
+  return Math.floor((t - 1) / TWO_MINUTES_MS);
 }
 
 export interface OperationAverage {
@@ -160,7 +262,11 @@ function parseSession(value: unknown): SessionRecord {
   if (!isSettings(value.settings) || value.settings.mode !== value.mode) {
     throw new Error('Invalid session settings.');
   }
-  const settings = { ...value.settings, adaptive: adaptiveEnabled(value.settings) };
+  const settings = {
+    ...value.settings,
+    adaptive: adaptiveEnabled(value.settings),
+    countInHistory: countInHistoryEnabled(value.settings),
+  };
   if (!isWhole(value.score) || value.score < 0) throw new Error('Invalid score.');
   if (!isStoredDuration(value.durationSec)) throw new Error('Invalid duration.');
   if (!isWhole(value.elapsedMs) || value.elapsedMs < 0) throw new Error('Invalid elapsed time.');

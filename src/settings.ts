@@ -37,6 +37,7 @@ function standardSettings(standard: StandardConfig, durationSec = 120): Settings
     mode: 'standard',
     durationSec,
     adaptive: false,
+    countInHistory: true,
     standard,
     chain: easyChain(),
   };
@@ -94,6 +95,7 @@ export const PRESETS: Preset[] = [
       mode: 'chain',
       durationSec: 120,
       adaptive: false,
+      countInHistory: true,
       standard: zetamacStandard(),
       chain: easyChain(),
     },
@@ -105,6 +107,7 @@ export const PRESETS: Preset[] = [
       mode: 'chain',
       durationSec: 120,
       adaptive: false,
+      countInHistory: true,
       standard: zetamacStandard(),
       chain: {
         opCount: 3,
@@ -129,10 +132,15 @@ export function adaptiveEnabled(settings: { adaptive?: boolean }): boolean {
   return settings.adaptive === true;
 }
 
+export function countInHistoryEnabled(settings: { countInHistory?: boolean }): boolean {
+  return settings.countInHistory !== false;
+}
+
 export function normalizeSettings(settings: Settings): Settings {
   const normalized = cloneSettings(settings);
   normalized.durationSec = durationChoice(settings.durationSec);
   normalized.adaptive = adaptiveEnabled(settings);
+  normalized.countInHistory = countInHistoryEnabled(settings);
   return normalized;
 }
 
@@ -268,6 +276,7 @@ export function isSettings(value: unknown): value is Settings {
   if (value.mode !== 'standard' && value.mode !== 'chain') return false;
   if (!isStoredDuration(value.durationSec)) return false;
   if (value.adaptive !== undefined && typeof value.adaptive !== 'boolean') return false;
+  if (value.countInHistory !== undefined && typeof value.countInHistory !== 'boolean') return false;
   if (!isStandardConfig(value.standard) || !isChainConfig(value.chain)) return false;
   return true;
 }

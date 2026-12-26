@@ -152,6 +152,14 @@
           </div>
 
           <div class="field">
+            <label class="check" for="count-in-history">
+              <input id="count-in-history" type="checkbox" checked />
+              Count in History
+            </label>
+            <p class="note">When this is off, the recap still appears, but the drill is not saved.</p>
+          </div>
+
+          <div class="field">
             <label class="check" for="voice-enabled">
               <input id="voice-enabled" type="checkbox" />
               French voice answers
@@ -226,6 +234,7 @@
         <p id="end-score" class="end-score">0</p>
         <p id="end-detail" class="end-detail"></p>
         <p id="end-pace" class="end-pace" hidden></p>
+        <p id="end-history-note" class="note" hidden>Not counted in History</p>
         <div id="end-ops" class="end-ops"></div>
         <div id="end-slow" class="end-slow"></div>
         <div class="actions">
@@ -244,11 +253,37 @@
           <button id="history-back" type="button" class="secondary">Settings</button>
         </header>
         <h2>Score over time (per 2 min)</h2>
-        <p class="note">Each point is that session scaled to a 2-minute pace. Runs of the same setup share a line, whatever the duration.</p>
+        <p class="note">Each point is a 2-minute chunk scaled to a 2-minute pace. Sessions of 2 minutes or less stay a single point. Runs of the same setup share a line, whatever the duration.</p>
         <div id="score-chart" class="chart"></div>
         <h2>Slowest operations</h2>
         <p class="note">Average time to answer, across every saved session.</p>
         <div id="bar-chart" class="chart"></div>
+        <h2>Problems by difficulty</h2>
+        <p class="note">Ranked by the same relative pace adaptive weighting uses. Interruptions are left out.</p>
+        <div class="rank-controls">
+          <label class="field-inline">
+            Operation
+            <select id="rank-operation">
+              <option value="all">All</option>
+              <option value="add">Addition</option>
+              <option value="sub">Subtraction</option>
+              <option value="mul">Multiplication</option>
+              <option value="div">Division</option>
+              <option value="chain">Chains</option>
+            </select>
+          </label>
+          <label class="field-inline">
+            Order
+            <select id="rank-order">
+              <option value="hardest">Hardest first</option>
+              <option value="easiest">Easiest first</option>
+            </select>
+          </label>
+        </div>
+        <div id="problem-rank"></div>
+        <div class="actions">
+          <button id="rank-more" type="button" class="secondary" hidden>Show more</button>
+        </div>
         <div class="actions">
           <button id="export-history" type="button">Export JSON</button>
           <button id="import-history" type="button" class="secondary">Import JSON</button>

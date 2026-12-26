@@ -9,9 +9,11 @@ import {
   MIN_OBSERVATIONS,
   patternWeight,
   problemFitsSettings,
+  rankedProblems,
   RELATIVE_MAX,
   RELATIVE_MIN,
   relativeScore,
+  samplingWeight,
   updateEma,
   WEIGHTED_SHARE,
 } from '../src/adaptive';
@@ -376,5 +378,54 @@ describe('history-backed memory', () => {
     expect(before.exact.has('8 × 7')).toBe(false);
     expect(after.exact.get('8 × 7')?.ema).toBeGreaterThan(1.5);
     expect(after.standardObservations).toBe(before.standardObservations + 1);
+  });
+});
+
+describe('problem difficulty ranking', () => {
+  it('returns nothing for empty history', () => {
+    expect(rankedProblems([])).toEqual([]);
+  });
+
+  it('ranks answered problems by the adaptive profile score, hardest first', () => {
+    const questions = [
+      timed('2 × 2', 'mul', 500, 4),
+      timed('3 × 3', 'mul', 520, 9),
+      timed('4 × 4', 'mul', 480, 16),
+      timed('8 × 7', 'mul', 2800, 56),
+      timed('8 × 7', 'mul', 2600, 56),
+      timed('6 × 6', 'mul', 500, 36),
+    ];
+    const history = [session(questions)];
+    const profile = buildProfile(history);
+    const ranked = rankedProblems(history);
+    expect(ranked[0]?.problem).toBe('8 × 7');
+    expect(ranked[0]?.relativeScore).toBe(profile.exact.get('8 × 7')?.ema);
+    expect(ranked[0]?.answer).toBe(56);
+    expect(ranked[0]?.observations).toBe(2);
+    expect(ranked[0]?.avgMs).toBe(2700);
+    expect(ranked.map((row) => row.relativeScore)).toEqual(
+      [...ranked.map((row) => row.relativeScore)].sort((a, b) => b - a),
+    );
+    expect(samplingWeight(ranked[0]!.relativeScore)).toBeGreaterThan(samplingWeight(ranked[ranked.length - 1]!.relativeScore));
+    expect(rankedProblems(history, { order: 'easiest' })[0]?.problem).not.toBe('8 × 7');
+    expect(rankedProblems(history, { operation: 'add' })).toEqual([]);
+    expect(rankedProblems(history, { operation: 'mul' }).map((row) => row.problem)).toEqual(
+      ranked.map((row) => row.problem),
+    );
+  });
+
+  it('ignores distraction outliers so a 45-second pause does not rank as hardest', () => {
+    const baseline = [
+      timed('2 × 2', 'mul', 2000, 4),
+      timed('3 × 3', 'mul', 2100, 9),
+      timed('4 × 4', 'mul', 1900, 16),
+      timed('6 × 6', 'mul', 2000, 36),
+      timed('8 × 7', 'mul', 7000, 56),
+    ];
+    const interrupted = [...baseline, timed('9 × 9', 'mul', 45000, 81)];
+    const ranked = rankedProblems([session(interrupted)]);
+    expect(ranked.some((row) => row.problem === '9 × 9')).toBe(false);
+    expect(ranked[0]?.problem).toBe('8 × 7');
+    expect(ranked[0]?.relativeScore).toBe(buildProfile([session(interrupted)]).exact.get('8 × 7')?.ema);
   });
 });

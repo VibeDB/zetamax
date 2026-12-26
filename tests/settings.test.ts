@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   cloneSettings,
   combinationLabel,
+  countInHistoryEnabled,
   defaultSettings,
+  drillSettingsJson,
   loadSettings,
   matchingPreset,
   PRESETS,
+  saveSettings,
   SETTINGS_KEY,
   settingsError,
 } from '../src/settings';
@@ -128,5 +131,43 @@ describe('adaptive setting compatibility', () => {
   it('keeps the preset match when only adaptive weighting changes', () => {
     expect(matchingPreset({ ...defaultSettings(), adaptive: true })?.id).toBe('zetamac');
     expect(defaultSettings().adaptive).toBe(false);
+  });
+});
+
+describe('count in History setting', () => {
+  it('defaults to counting, including when an older save has no field', () => {
+    expect(defaultSettings().countInHistory).toBe(true);
+    expect(countInHistoryEnabled({})).toBe(true);
+    expect(countInHistoryEnabled({ countInHistory: true })).toBe(true);
+    expect(countInHistoryEnabled({ countInHistory: false })).toBe(false);
+
+    const saved = defaultSettings();
+    const legacy = {
+      mode: saved.mode,
+      durationSec: saved.durationSec,
+      adaptive: saved.adaptive,
+      standard: saved.standard,
+      chain: saved.chain,
+    };
+    const store = memory({ [SETTINGS_KEY]: JSON.stringify(legacy) });
+    const loaded = loadSettings(store);
+    expect(loaded.countInHistory).toBe(true);
+    expect(loaded.standard.ranges.add).toEqual(saved.standard.ranges.add);
+  });
+
+  it('persists an unchecked box and still matches the preset', () => {
+    const store = memory();
+    const settings = { ...defaultSettings(), countInHistory: false };
+    saveSettings(store, settings);
+    expect(loadSettings(store).countInHistory).toBe(false);
+    expect(matchingPreset(settings)?.id).toBe('zetamac');
+    expect(matchingPreset({ ...defaultSettings(), countInHistory: false })?.id).toBe('zetamac');
+  });
+
+  it('does not split a history series when counting is turned off', () => {
+    const counted = defaultSettings();
+    const skipped = { ...defaultSettings(), countInHistory: false };
+    expect(drillSettingsJson(skipped)).toBe(drillSettingsJson(counted));
+    expect(combinationLabel(skipped, false)).toBe(combinationLabel(counted, false));
   });
 });

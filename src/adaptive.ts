@@ -56,6 +56,20 @@ export interface WeightProfile {
   patterns: Map<string, number>;
 }
 
+export interface RankedProblem {
+  problem: string;
+  answer: number;
+  operation: QuestionRecord['operation'];
+  relativeScore: number;
+  avgMs: number;
+  observations: number;
+}
+
+export interface RankProblemsOptions {
+  operation?: QuestionRecord['operation'] | 'all';
+  order?: 'hardest' | 'easiest';
+}
+
 interface ParsedStandard {
   left: number;
   right: number;
@@ -123,10 +137,7 @@ export function problemFitsSettings(
 }
 
 export function buildProfile(sessions: readonly SessionRecord[], live: readonly QuestionRecord[] = []): WeightProfile {
-  const questions = chronologicalQuestions(sessions, live);
-  const paced = questions.filter((question) => question.timeMs <= DISTRACTION_MS);
-  const roughPaces = paceByOperation(paced);
-  const usable = paced.filter((question) => !isDistractionTime(question.timeMs, roughPaces.get(question.operation) ?? 0));
+  const usable = usableQuestions(sessions, live);
   const paces = paceByOperation(usable);
 
   const profile = emptyProfile();
@@ -134,6 +145,62 @@ export function buildProfile(sessions: readonly SessionRecord[], live: readonly 
     observe(profile, question, paces.get(question.operation) ?? 0);
   }
   return profile;
+}
+
+/** Questions that survive the same distraction filters `buildProfile` uses. */
+export function usableQuestions(
+  sessions: readonly SessionRecord[],
+  live: readonly QuestionRecord[] = [],
+): QuestionRecord[] {
+  const questions = chronologicalQuestions(sessions, live);
+  const paced = questions.filter((question) => question.timeMs <= DISTRACTION_MS);
+  const roughPaces = paceByOperation(paced);
+  return paced.filter((question) => !isDistractionTime(question.timeMs, roughPaces.get(question.operation) ?? 0));
+}
+
+/**
+ * Rank answered problems with the adaptive EMA, using the same distraction
+ * filtering and relative-to-median scores as the drill weights.
+ */
+export function rankedProblems(
+  sessions: readonly SessionRecord[],
+  options: RankProblemsOptions = {},
+): RankedProblem[] {
+  const profile = buildProfile(sessions);
+  const usable = usableQuestions(sessions);
+  const paces = paceByOperation(usable);
+  const stats = new Map<string, { sum: number; count: number }>();
+  for (const question of usable) {
+    if (isDistractionTime(question.timeMs, paces.get(question.operation) ?? 0)) continue;
+    if (!profile.exact.has(question.problem)) continue;
+    const bucket = stats.get(question.problem) ?? { sum: 0, count: 0 };
+    bucket.sum += question.timeMs;
+    bucket.count += 1;
+    stats.set(question.problem, bucket);
+  }
+
+  const operation = options.operation ?? 'all';
+  const rows: RankedProblem[] = [];
+  for (const [problem, exact] of profile.exact) {
+    if (operation !== 'all' && exact.operation !== operation) continue;
+    const bucket = stats.get(problem);
+    if (!bucket || bucket.count === 0) continue;
+    rows.push({
+      problem,
+      answer: exact.answer,
+      operation: exact.operation,
+      relativeScore: exact.ema,
+      avgMs: bucket.sum / bucket.count,
+      observations: bucket.count,
+    });
+  }
+
+  const hardestFirst = options.order !== 'easiest';
+  rows.sort((a, b) => {
+    const delta = hardestFirst ? b.relativeScore - a.relativeScore : a.relativeScore - b.relativeScore;
+    return delta || a.problem.localeCompare(b.problem);
+  });
+  return rows;
 }
 
 function paceByOperation(questions: readonly QuestionRecord[]): Map<QuestionRecord['operation'], number> {
@@ -293,7 +360,7 @@ export function patternWeight(profile: WeightProfile, problem: DrillProblem): nu
   return samplingWeight(score);
 }
 
-function samplingWeight(score: number): number {
+export function samplingWeight(score: number): number {
   return Math.max(PATTERN_FLOOR, score) ** WEIGHT_POWER;
 }
 

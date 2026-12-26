@@ -83,7 +83,12 @@ describe('unlimited history', () => {
     const series = scoreSeries([timed, unlimited]);
     expect(series).toHaveLength(1);
     expect(series[0]?.label).toBe('Zetamac');
-    expect(series[0]?.points.map((point) => point.score)).toEqual([1, 1 * (120_000 / 200_000)]);
+    expect(series[0]?.points.map((point) => point.score)).toEqual([1, 1, 0]);
+    expect(series[0]?.points.map((point) => point.title)).toEqual([
+      '0:00–2:00 · 1 / 2 min',
+      '1 / 2 min',
+      '2:00–3:20 · 0 / 2 min',
+    ]);
     expect(sessionScoreText(unlimited)).toBe('1 · 3:20 (0.6 / 2 min)');
     expect(sessionScoreText(timed)).toBe('1');
   });

@@ -20,27 +20,7 @@ export function serializeHistory(sessions: SessionRecord[]): string {
 }
 
 export function parseHistory(json: string): SessionRecord[] {
-  let data: unknown;
-  try {
-    data = JSON.parse(json);
-  } catch {
-    throw new Error('That file is not valid JSON.');
-  }
-  let raw: unknown;
-  if (Array.isArray(data)) {
-    raw = data;
-  } else if (isRecord(data)) {
-    if ('version' in data && data.version !== 1) {
-      throw new Error('Unsupported history file version.');
-    }
-    raw = data.sessions;
-  } else {
-    throw new Error('Expected a history file.');
-  }
-  if (!Array.isArray(raw)) {
-    throw new Error('Expected a history file.');
-  }
-  return raw.map(parseSession);
+  return readHistoryList(json).map(parseSession);
 }
 
 export function mergeHistory(existing: SessionRecord[], incoming: SessionRecord[]): SessionRecord[] {
@@ -77,7 +57,15 @@ export function loadHistory(storage: Pick<Storage, 'getItem'>): SessionRecord[] 
   const raw = storage.getItem(HISTORY_KEY);
   if (!raw) return [];
   try {
-    return parseHistory(raw);
+    const sessions: SessionRecord[] = [];
+    for (const item of readHistoryList(raw)) {
+      try {
+        sessions.push(parseSession(item));
+      } catch {
+        // Skip a corrupt stored session and keep the rest.
+      }
+    }
+    return sessions;
   } catch {
     return [];
   }
@@ -250,6 +238,30 @@ export function sessionScoreText(session: Pick<SessionRecord, 'score' | 'complet
   const pace = formatTwoMinuteAverage(session.score, session.elapsedMs);
   if (pace === null || pace === `${session.score} / 2 min`) return raw;
   return `${raw} (${pace})`;
+}
+
+function readHistoryList(json: string): unknown[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    throw new Error('That file is not valid JSON.');
+  }
+  let raw: unknown;
+  if (Array.isArray(data)) {
+    raw = data;
+  } else if (isRecord(data)) {
+    if ('version' in data && data.version !== 1) {
+      throw new Error('Unsupported history file version.');
+    }
+    raw = data.sessions;
+  } else {
+    throw new Error('Expected a history file.');
+  }
+  if (!Array.isArray(raw)) {
+    throw new Error('Expected a history file.');
+  }
+  return raw;
 }
 
 function parseSession(value: unknown): SessionRecord {

@@ -93,6 +93,22 @@ describe('history import and export', () => {
     const broken = memory({ 'zetamax.history.v1': '{bad' });
     expect(loadHistory(broken)).toEqual([]);
   });
+
+  it('keeps valid stored sessions when another stored session is corrupt', () => {
+    const first = session({ id: 'keep-a' });
+    const second = session({
+      id: 'keep-b',
+      date: '2026-12-09T12:05:00.000Z',
+      questions: [{ problem: '8 × 7', operation: 'mul', timeMs: 1400, answer: 56 }],
+    });
+    const mixed = JSON.stringify({
+      version: 1,
+      sessions: [first, { id: 'broken' }, second],
+    });
+    const store = memory({ 'zetamax.history.v1': mixed });
+    expect(loadHistory(store)).toEqual(parseHistory(serializeHistory([first, second])));
+    expect(() => parseHistory(mixed)).toThrow();
+  });
 });
 
 describe('history summaries', () => {

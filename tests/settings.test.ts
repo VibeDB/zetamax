@@ -12,19 +12,7 @@ import {
   SETTINGS_KEY,
   settingsError,
 } from '../src/settings';
-function memory(initial: Record<string, string> = {}): Storage {
-  const data = new Map(Object.entries(initial));
-  return {
-    get length() {
-      return data.size;
-    },
-    clear: () => data.clear(),
-    getItem: (key) => data.get(key) ?? null,
-    key: (index) => [...data.keys()][index] ?? null,
-    removeItem: (key) => data.delete(key),
-    setItem: (key, value) => data.set(key, value),
-  };
-}
+import { memory } from './memory';
 
 describe('presets', () => {
   it('uses Zetamac ranges with the left value as divisor and subtrahend', () => {
@@ -109,6 +97,23 @@ describe('settingsError', () => {
     settings.standard.enabled = { add: false, sub: false, mul: false, div: true };
     settings.standard.ranges.div = { leftMin: 0, leftMax: 6, rightMin: 0, rightMax: 6 };
     expect(settingsError(settings)).toBeNull();
+  });
+
+  it('ignores a hidden invalid chain range while Standard mode is selected', () => {
+    const settings = cloneSettings(defaultSettings());
+    settings.mode = 'standard';
+    settings.chain.opCount = 9;
+    settings.chain.min = 40;
+    settings.chain.max = 2;
+    expect(settingsError(settings)).toBeNull();
+  });
+
+  it('still rejects an invalid chain range in Chains mode', () => {
+    const settings = cloneSettings(defaultSettings());
+    settings.mode = 'chain';
+    settings.chain.min = 40;
+    settings.chain.max = 2;
+    expect(settingsError(settings)).toBe('Operand range must be whole numbers from 0 to 99999.');
   });
 });
 

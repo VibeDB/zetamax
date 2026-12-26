@@ -1,5 +1,7 @@
 import { durationChoice } from './duration';
-import type { ChainConfig, Operation, Operator, RangePair, Settings, StandardConfig } from './types';
+import { isRecord, isStoredDuration } from './guards';
+import { OPERATOR_GLYPH, SYMBOL } from './standard';
+import type { ChainConfig, Operation, RangePair, Settings, StandardConfig } from './types';
 import { OPERATIONS, OPERATORS } from './types';
 
 export const SETTINGS_KEY = 'zetamax.settings.v1';
@@ -204,33 +206,30 @@ export function settingsError(settings: Settings): string | null {
       return 'Division needs a non-zero divisor.';
     }
   }
-  const chain = settings.chain;
-  if (!Number.isInteger(chain.opCount) || chain.opCount < 2 || chain.opCount > 4) {
-    return 'Chains need 2 to 4 operations.';
-  }
-  if (
-    !Number.isInteger(chain.min) ||
-    !Number.isInteger(chain.max) ||
-    chain.min < 0 ||
-    chain.max > 99999 ||
-    chain.min > chain.max
-  ) {
-    return 'Operand range must be whole numbers from 0 to 99999.';
-  }
-  if (chain.max < 1) {
-    return 'Operand range needs a positive number.';
-  }
-  const enabled = OPERATORS.filter((op) => chain.operators[op]);
-  if (settings.mode === 'chain' && enabled.length === 0) {
-    return 'Choose at least one operator.';
-  }
-  if (
-    settings.mode === 'chain' &&
-    enabled.length === 1 &&
-    enabled[0] === '-' &&
-    chain.min * chain.opCount > chain.max
-  ) {
-    return 'Widen the range so subtraction stays non-negative.';
+  if (settings.mode === 'chain') {
+    const chain = settings.chain;
+    if (!Number.isInteger(chain.opCount) || chain.opCount < 2 || chain.opCount > 4) {
+      return 'Chains need 2 to 4 operations.';
+    }
+    if (
+      !Number.isInteger(chain.min) ||
+      !Number.isInteger(chain.max) ||
+      chain.min < 0 ||
+      chain.max > 99999 ||
+      chain.min > chain.max
+    ) {
+      return 'Operand range must be whole numbers from 0 to 99999.';
+    }
+    if (chain.max < 1) {
+      return 'Operand range needs a positive number.';
+    }
+    const enabled = OPERATORS.filter((op) => chain.operators[op]);
+    if (enabled.length === 0) {
+      return 'Choose at least one operator.';
+    }
+    if (enabled.length === 1 && enabled[0] === '-' && chain.min * chain.opCount > chain.max) {
+      return 'Widen the range so subtraction stays non-negative.';
+    }
   }
   return null;
 }
@@ -307,16 +306,8 @@ function isRangePair(value: unknown): value is RangePair {
   return ['leftMin', 'leftMax', 'rightMin', 'rightMax'].every((key) => typeof value[key] === 'number');
 }
 
-function isStoredDuration(value: unknown): value is number | null {
-  return value === null || (typeof value === 'number' && Number.isInteger(value) && value > 0);
-}
-
 function isAllowedDuration(value: number): boolean {
   return durationChoice(value) === value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 export function combinationLabel(settings: Settings, includeDuration = true): string {
@@ -334,8 +325,7 @@ export function combinationLabel(settings: Settings, includeDuration = true): st
   }
   const parts = OPERATIONS.filter((operation) => settings.standard.enabled[operation]).map((operation) => {
     const range = settings.standard.ranges[operation];
-    const symbol = operation === 'add' ? '+' : operation === 'sub' ? '−' : operation === 'mul' ? '×' : '÷';
-    return `${symbol} ${range.leftMin}–${range.leftMax},${range.rightMin}–${range.rightMax}`;
+    return `${SYMBOL[operation]} ${range.leftMin}–${range.leftMax},${range.rightMin}–${range.rightMax}`;
   });
   return `Standard${duration} · ${parts.join(' · ')}${adaptive}`;
 }
@@ -353,8 +343,7 @@ function durationText(seconds: number | null): string {
 }
 
 function operatorGlyphs(chain: ChainConfig): string {
-  const glyphs: Partial<Record<Operator, string>> = { '+': '+', '-': '−', '*': '×', '/': '÷' };
   return OPERATORS.filter((op) => chain.operators[op])
-    .map((op) => glyphs[op])
+    .map((op) => OPERATOR_GLYPH[op])
     .join('');
 }

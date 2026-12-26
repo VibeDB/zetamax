@@ -1,3 +1,5 @@
+import { isRecord } from './guards';
+
 export const VOICE_PREFS_KEY = 'zetamax.voicePrefs.v1';
 export const VOICE_KEYS_KEY = 'zetamax.voiceKeys.v1';
 
@@ -71,8 +73,4 @@ export function saveVoiceKey(
     return;
   }
   storage.setItem(VOICE_KEYS_KEY, JSON.stringify(keys));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }

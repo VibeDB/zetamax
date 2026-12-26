@@ -1,4 +1,4 @@
-import { tapPcm, openDenoisedMic } from './voice-audio';
+import { startMicTap } from './voice-audio';
 import type { DenoisedMic, PcmTap } from './voice-audio';
 import { cloudVoiceError, deepgramCloseKind, deepgramListenUrl, deepgramProtocols } from './voice-cloud';
 import { createDeepgramGate, pushDeepgramGate, resetDeepgramGate } from './voice-gate';
@@ -31,12 +31,13 @@ export class DeepgramSession implements VoiceSession {
   async start(): Promise<void> {
     if (!this.apiKey) throw new Error(cloudVoiceError('Deepgram', 'missing'));
     this.stopping = false;
-    const socket = await openSocket(deepgramListenUrl(), deepgramProtocols(this.apiKey), 'Deepgram');
+    const socket = new WebSocket(deepgramListenUrl(), deepgramProtocols(this.apiKey));
+    this.socket = socket;
+    await waitOpen(socket, 'Deepgram');
     if (this.stopping) {
       socket.close();
       return;
     }
-    this.socket = socket;
     socket.onmessage = (event) => this.onMessage(event);
     socket.onclose = (event) => {
       if (this.stopping) return;
@@ -44,16 +45,13 @@ export class DeepgramSession implements VoiceSession {
       if (kind === 'ok') return;
       this.fail(cloudVoiceError('Deepgram', kind));
     };
-    this.mic = await openDenoisedMic();
-    if (this.stopping) {
+    const captured = await startMicTap((frame) => this.send(frame), () => this.stopping);
+    if (!captured) {
       await this.release();
       return;
     }
-    this.tap = await tapPcm(this.mic, (frame) => this.send(frame));
-    if (this.stopping) {
-      await this.release();
-      return;
-    }
+    this.mic = captured.mic;
+    this.tap = captured.tap;
     this.host.onStatus({ phase: 'listening', progress: null, heard: '', message: 'Listening' });
   }
 
@@ -108,12 +106,11 @@ export class DeepgramSession implements VoiceSession {
     if (mic) await mic.stop().catch(() => undefined);
     const socket = this.socket;
     this.socket = null;
-    if (socket && socket.readyState === WebSocket.OPEN) socket.close();
+    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) socket.close();
   }
 }
 
-function openSocket(url: string, protocols: string[], service: string): Promise<WebSocket> {
-  const socket = new WebSocket(url, protocols);
+function waitOpen(socket: WebSocket, service: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const rejectOnce = (error: Error) => {
       socket.onopen = null;
@@ -125,7 +122,7 @@ function openSocket(url: string, protocols: string[], service: string): Promise<
       socket.onopen = null;
       socket.onclose = null;
       socket.onerror = null;
-      resolve(socket);
+      resolve();
     };
     socket.onerror = () => rejectOnce(new Error(cloudVoiceError(service, 'network')));
     socket.onclose = (event) => {

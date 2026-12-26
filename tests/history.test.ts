@@ -14,6 +14,7 @@ import {
 } from '../src/history';
 import { defaultSettings } from '../src/settings';
 import type { SessionRecord, Settings } from '../src/types';
+import { memory } from './memory';
 
 function session(patch: Partial<SessionRecord> = {}): SessionRecord {
   const settings = patch.settings ?? defaultSettings();
@@ -30,20 +31,6 @@ function session(patch: Partial<SessionRecord> = {}): SessionRecord {
     elapsedMs: patch.elapsedMs ?? 120000,
     completed: patch.completed ?? true,
     questions,
-  };
-}
-
-function memory(initial: Record<string, string> = {}): Storage {
-  const data = new Map(Object.entries(initial));
-  return {
-    get length() {
-      return data.size;
-    },
-    clear: () => data.clear(),
-    getItem: (key) => data.get(key) ?? null,
-    key: (index) => [...data.keys()][index] ?? null,
-    removeItem: (key) => data.delete(key),
-    setItem: (key, value) => data.set(key, value),
   };
 }
 

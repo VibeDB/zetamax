@@ -168,10 +168,8 @@ export function rankedProblems(
 ): RankedProblem[] {
   const profile = buildProfile(sessions);
   const usable = usableQuestions(sessions);
-  const paces = paceByOperation(usable);
   const stats = new Map<string, { sum: number; count: number }>();
   for (const question of usable) {
-    if (isDistractionTime(question.timeMs, paces.get(question.operation) ?? 0)) continue;
     if (!profile.exact.has(question.problem)) continue;
     const bucket = stats.get(question.problem) ?? { sum: 0, count: 0 };
     bucket.sum += question.timeMs;

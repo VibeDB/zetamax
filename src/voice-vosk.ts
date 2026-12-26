@@ -1,6 +1,6 @@
 import type { KaldiRecognizer, Model } from 'vosk-browser';
 import { frenchNumberGrammar } from './french-grammar';
-import { openDenoisedMic, tapPcm } from './voice-audio';
+import { startMicTap } from './voice-audio';
 import type { DenoisedMic, PcmTap } from './voice-audio';
 import { PCM_RATE, voiceAsset } from './voice-pcm';
 import { voskEventAccepted } from './voice-gate';
@@ -42,19 +42,15 @@ export class VoskSession implements VoiceSession {
     this.stopped = false;
     const loaded = await ensureModel((snapshot) => this.host.onStatus(snapshot), this.signal);
     if (this.stopped || this.signal.aborted) return;
-    this.mic = await openDenoisedMic();
-    if (this.stopped) {
-      await this.mic.stop();
-      this.mic = null;
-      return;
-    }
     this.model = loaded;
     this.attach(loaded);
-    this.tap = await tapPcm(this.mic, (frame) => this.accept(frame));
-    if (this.stopped) {
+    const captured = await startMicTap((frame) => this.accept(frame), () => this.stopped);
+    if (!captured) {
       this.stop();
       return;
     }
+    this.mic = captured.mic;
+    this.tap = captured.tap;
     this.host.onStatus({ phase: 'listening', progress: null, heard: '', message: 'Listening' });
   }
 

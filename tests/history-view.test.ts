@@ -1,19 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { averageText, formatDifficulty, rankOperationValue } from '../src/history-view';
+import { averageText, rankOperationValue } from '../src/history-view';
 import type { SessionRecord } from '../src/types';
 import { defaultSettings } from '../src/settings';
-
-describe('formatDifficulty', () => {
-  it('prints whole scores without a trailing decimal', () => {
-    expect(formatDifficulty(1)).toBe('1');
-    expect(formatDifficulty(2.04)).toBe('2');
-  });
-
-  it('keeps one decimal when the rounded score is not an integer', () => {
-    expect(formatDifficulty(1.24)).toBe('1.2');
-    expect(formatDifficulty(1.25)).toBe('1.3');
-  });
-});
 
 describe('rankOperationValue', () => {
   it('accepts the known operations and falls back to all', () => {

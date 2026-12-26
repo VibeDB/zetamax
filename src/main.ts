@@ -202,6 +202,11 @@ voiceKey.addEventListener('input', () => {
   saveVoiceKey(localStorage, engine, voiceKey.value);
 });
 window.addEventListener('pagehide', () => {
+  if (live && live.questions.length > 0) {
+    archive(live, false);
+    live = null;
+    stopTimer();
+  }
   voice.stop();
 });
 voiceLiveOff.addEventListener('click', () => {

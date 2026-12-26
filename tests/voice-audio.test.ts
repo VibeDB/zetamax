@@ -128,6 +128,22 @@ describe('pcm and energy VAD', () => {
     expect(worklet).not.toContain('SharedArrayBuffer');
     expect(worklet).not.toContain('ScriptProcessor');
   });
+
+  it('keeps zero samples while the capture worklet resamples', () => {
+    const frames = resampleWorklet(new Float32Array([0, 0.8, 0, 0.8, 0, 0.8, 0, 0.8]), {
+      sampleRate: 24000,
+      targetRate: 16000,
+      frameSamples: 4,
+    });
+    expect(frames.length).toBeGreaterThan(0);
+    const samples = frames.flatMap((frame) => [...frame]);
+    // 24 kHz to 16 kHz steps by 1.5: 0, then halfway from 0.8 toward a true 0.
+    expect(samples[0]).toBe(0);
+    expect(samples[1]).toBeCloseTo(0.4);
+    expect(samples[2]).toBeCloseTo(0.8);
+    expect(samples[3]).toBeCloseTo(0.4);
+    expect(samples.includes(0)).toBe(true);
+  });
 });
 
 describe('engine wire format', () => {
@@ -198,6 +214,36 @@ describe('engine wire format', () => {
 
 function tone(length: number, amplitude: number): Float32Array {
   return new Float32Array(length).fill(amplitude);
+}
+
+function resampleWorklet(
+  input: Float32Array,
+  options: { sampleRate: number; targetRate: number; frameSamples: number },
+): Float32Array[] {
+  const frames: Float32Array[] = [];
+  class AudioWorkletProcessor {
+    port = {
+      postMessage: (data: Float32Array) => {
+        frames.push(Float32Array.from(data));
+      },
+    };
+  }
+  type WorkletProcessor = new (init: { processorOptions: { targetRate: number; frameSamples: number } }) => {
+    process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean;
+  };
+  const registered: { ctor: WorkletProcessor | null } = { ctor: null };
+  const registerProcessor = (_name: string, ctor: WorkletProcessor) => {
+    registered.ctor = ctor;
+  };
+  const source = readFileSync('public/pcm-capture.worklet.js', 'utf8');
+  const load = new Function('AudioWorkletProcessor', 'registerProcessor', 'sampleRate', source);
+  load(AudioWorkletProcessor, registerProcessor, options.sampleRate);
+  if (!registered.ctor) throw new Error('The PCM worklet did not register.');
+  const processor = new registered.ctor({
+    processorOptions: { targetRate: options.targetRate, frameSamples: options.frameSamples },
+  });
+  processor.process([[input]], [[new Float32Array(input.length)]]);
+  return frames;
 }
 
 function session(settings: SessionRecord['settings']): SessionRecord {

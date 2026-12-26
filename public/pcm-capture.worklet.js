@@ -22,8 +22,8 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     while (position < input.length) {
       const index = Math.floor(position);
       const fraction = position - index;
-      const left = input[index] || 0;
-      const right = input[Math.min(index + 1, input.length - 1)] || left;
+      const left = input[index] ?? 0;
+      const right = input[Math.min(index + 1, input.length - 1)] ?? left;
       this.pending[this.pendingCount] = left + (right - left) * fraction;
       this.pendingCount += 1;
       if (this.pendingCount === this.frameSamples) {

@@ -21,6 +21,7 @@ export class WhisperSession implements VoiceSession {
   private tap: PcmTap | null = null;
   private segmenter: SpeechSegmenter | null = null;
   private stopped = false;
+  private pending: Promise<void> = Promise.resolve();
 
   constructor(private readonly host: VoiceSessionHost) {}
 
@@ -31,7 +32,8 @@ export class WhisperSession implements VoiceSession {
     });
     if (this.stopped) return;
     this.segmenter = await createSpeechSegmenter((audio) => {
-      void this.transcribe(audio);
+      const epoch = this.epoch;
+      this.pending = this.pending.then(() => this.transcribe(audio, epoch)).catch(() => undefined);
     });
     if (this.stopped) {
       this.segmenter.stop();
@@ -73,9 +75,8 @@ export class WhisperSession implements VoiceSession {
     if (mic) void mic.stop();
   }
 
-  private async transcribe(audio: Float32Array): Promise<void> {
-    const epoch = this.epoch;
-    if (this.stopped) return;
+  private async transcribe(audio: Float32Array, epoch: number): Promise<void> {
+    if (epoch !== this.epoch || this.stopped) return;
     this.host.onStatus({ phase: 'listening', progress: null, heard: '', message: 'Transcribing…' });
     try {
       const run = await loadTranscriber(() => undefined);

@@ -127,27 +127,64 @@ export class VoskSession implements VoiceSession {
 async function ensureModel(onStatus: (snapshot: VoiceSnapshot) => void, signal: AbortSignal): Promise<Model> {
   progressListeners.add(onStatus);
   try {
-    if (model?.ready) return model;
-    if (!modelTask) modelTask = loadModel(signal);
-    try {
-      const loaded = await modelTask;
-      model = loaded;
-      return loaded;
-    } catch (error) {
-      if (modelTask) modelTask = null;
-      throw error;
+    if (model?.ready) {
+      if (signal.aborted) throw abortError();
+      return model;
     }
+    if (!modelTask) {
+      modelTask = loadModel().then(
+        (loaded) => {
+          model = loaded;
+          return loaded;
+        },
+        (error: unknown) => {
+          modelTask = null;
+          throw error;
+        },
+      );
+      void modelTask.catch(() => undefined);
+    }
+    return await waitForCaller(modelTask, signal);
   } finally {
     progressListeners.delete(onStatus);
   }
 }
 
-async function loadModel(signal: AbortSignal): Promise<Model> {
+function waitForCaller<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(abortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    task.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        if (signal.aborted) reject(abortError());
+        else resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function abortError(): DOMException {
+  return new DOMException('Aborted', 'AbortError');
+}
+
+async function loadModel(): Promise<Model> {
   const url = voiceModelUrl();
   emit({ phase: 'downloading', progress: 0, heard: '', message: 'Downloading the French model…' });
   let source = url;
   try {
-    source = await modelBlobUrl(url, signal, (progress) => {
+    source = await modelBlobUrl(url, (progress) => {
       const percent = progress === null ? '' : ` ${Math.round(progress * 100)}%`;
       emit({
         phase: 'downloading',
@@ -156,13 +193,8 @@ async function loadModel(signal: AbortSignal): Promise<Model> {
         message: `Downloading the French model…${percent}`,
       });
     });
-  } catch (error) {
-    if (isAbort(error) || signal.aborted) throw error;
+  } catch {
     source = url;
-  }
-  if (signal.aborted) {
-    if (source.startsWith('blob:')) URL.revokeObjectURL(source);
-    throw new DOMException('Aborted', 'AbortError');
   }
   emit({ phase: 'loading', progress: null, heard: '', message: 'Loading the speech model…' });
   try {
@@ -186,11 +218,7 @@ function readySnapshot(): VoiceSnapshot {
  * static host may send Cache-Control: no-cache. The zip is stored in the Cache
  * API and passed as a blob URL, so the only network read is this one.
  */
-async function modelBlobUrl(
-  url: string,
-  signal: AbortSignal,
-  onProgress: (progress: number | null) => void,
-): Promise<string> {
+async function modelBlobUrl(url: string, onProgress: (progress: number | null) => void): Promise<string> {
   if (!('caches' in window)) throw new Error('Cache API is unavailable');
   const cache = await caches.open(CACHE_NAME);
   const cached = await cache.match(url);
@@ -198,7 +226,7 @@ async function modelBlobUrl(
     onProgress(1);
     return URL.createObjectURL(await cached.blob());
   }
-  const response = await fetch(url, { signal });
+  const response = await fetch(url);
   if (!response.ok || !response.body) {
     throw new Error(`The speech model could not be downloaded (${response.status}).`);
   }
@@ -255,6 +283,3 @@ async function openModel(url: string): Promise<Model> {
   });
 }
 
-function isAbort(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError';
-}

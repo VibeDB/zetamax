@@ -96,6 +96,30 @@ describe('history import and export', () => {
     expect(loadHistory(store)).toEqual(parseHistory(serializeHistory([first, second])));
     expect(() => parseHistory(mixed)).toThrow();
   });
+
+  it('rejects non-integer ranges and a duration that does not match settings', () => {
+    const valid = session({ id: 'ok' });
+    const fractional = session({ id: 'frac' });
+    fractional.settings = {
+      ...fractional.settings,
+      standard: {
+        ...fractional.settings.standard,
+        ranges: {
+          ...fractional.settings.standard.ranges,
+          add: { leftMin: 2.5, leftMax: 100, rightMin: 2, rightMax: 100 },
+        },
+      },
+    };
+    const mismatched = { ...session({ id: 'mismatch' }), durationSec: 60 };
+    expect(() => parseHistory(serializeHistory([fractional]))).toThrow(/settings/);
+    expect(() => parseHistory(JSON.stringify({ version: 1, sessions: [mismatched] }))).toThrow(/duration/);
+
+    const mixed = JSON.stringify({
+      version: 1,
+      sessions: [valid, fractional, mismatched, session({ id: 'keep' })],
+    });
+    expect(loadHistory(memory({ 'zetamax.history.v1': mixed })).map((item) => item.id)).toEqual(['ok', 'keep']);
+  });
 });
 
 describe('history summaries', () => {

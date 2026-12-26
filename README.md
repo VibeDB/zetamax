@@ -43,6 +43,7 @@ Tab, Space, and the arrow keys operate the settings form.
 ```bash
 npm install
 npm test
+npm run lint
 npm run dev
 npm run build
 ```
@@ -51,7 +52,7 @@ The dev server uses the same base path as GitHub Pages, so open `http://localhos
 
 ## Tests
 
-Vitest checks the generators (ranges, non-negative subtraction, exact division, chain evaluation and whole-number steps) and history import/export. GitHub Actions runs the tests and the production build before deploying.
+Vitest checks the generators (ranges, non-negative subtraction, exact division, chain evaluation and whole-number steps), history import/export, recap and chart helpers, settings, and the voice path. `npm run lint` typechecks the project. GitHub Actions runs the tests, the typecheck, and the production build before deploying.
 
 ## GitHub Pages
 

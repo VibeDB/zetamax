@@ -4,7 +4,7 @@ export type DurationOption = (typeof DURATION_OPTIONS)[number];
 
 export type DrillScreen = 'settings' | 'play' | 'end' | 'history';
 
-export function isDurationOption(value: number): value is DurationOption {
+function isDurationOption(value: number): value is DurationOption {
   return (DURATION_OPTIONS as readonly number[]).includes(value);
 }
 

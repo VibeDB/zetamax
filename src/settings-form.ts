@@ -1,4 +1,4 @@
-import { durationChoice } from './duration';
+import { DURATION_OPTIONS, durationChoice } from './duration';
 import {
   cloneSettings,
   countInHistoryEnabled,
@@ -110,20 +110,17 @@ export function createSettingsForm(
   }
 
   function readForm(): Settings {
-    const enabled = {} as Settings['standard']['enabled'];
-    const ranges = {} as Settings['standard']['ranges'];
-    for (const operation of OPERATIONS) {
+    const enabled = recordFrom(OPERATIONS, (operation) => field(opRow(operation), 'enabled').checked);
+    const ranges = recordFrom(OPERATIONS, (operation) => {
       const row = opRow(operation);
-      enabled[operation] = field(row, 'enabled').checked;
-      ranges[operation] = {
+      return {
         leftMin: readNum(field(row, 'leftMin')),
         leftMax: readNum(field(row, 'leftMax')),
         rightMin: readNum(field(row, 'rightMin')),
         rightMax: readNum(field(row, 'rightMax')),
       };
-    }
-    const operators = {} as Settings['chain']['operators'];
-    for (const operator of OPERATORS) operators[operator] = operatorBox(operator).checked;
+    });
+    const operators = recordFrom(OPERATORS, (operator) => operatorBox(operator).checked);
     const modeInput = document.querySelector<HTMLInputElement>('input[name="mode"]:checked');
     const parenInput = document.querySelector<HTMLInputElement>('input[name="parentheses"]:checked');
     const mode = modeInput?.value === 'chain' ? 'chain' : 'standard';
@@ -184,12 +181,27 @@ export function createSettingsForm(
         option.textContent = preset.name;
         presetSelect.append(option);
       }
+      durationInput.replaceChildren();
+      for (const seconds of DURATION_OPTIONS) {
+        const option = document.createElement('option');
+        option.value = String(seconds);
+        option.textContent = `${seconds} s`;
+        durationInput.append(option);
+      }
+      const unlimited = document.createElement('option');
+      unlimited.value = 'inf';
+      unlimited.textContent = '∞';
+      durationInput.append(unlimited);
     },
     fillForm,
     readForm,
     onFormEdit,
     setError,
   };
+}
+
+function recordFrom<K extends string, V>(keys: readonly K[], valueOf: (key: K) => V): Record<K, V> {
+  return Object.fromEntries(keys.map((key) => [key, valueOf(key)])) as Record<K, V>;
 }
 
 function opRow(operation: Operation): HTMLElement {

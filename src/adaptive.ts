@@ -78,7 +78,7 @@ interface ParsedStandard {
 
 const STANDARD_PROMPT = /^(\d+)\s*([+−\-×x*÷/])\s*(\d+)$/;
 
-export function emptyProfile(): WeightProfile {
+function emptyProfile(): WeightProfile {
   return {
     standardObservations: 0,
     chainObservations: 0,

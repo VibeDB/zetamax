@@ -15,7 +15,7 @@ const progressListeners = new Set<(snapshot: VoiceSnapshot) => void>();
 let model: Model | null = null;
 let modelTask: Promise<Model> | null = null;
 
-export function voiceModelUrl(): string {
+function voiceModelUrl(): string {
   return new URL(voiceAsset(MODEL_PATH), window.location.href).href;
 }
 

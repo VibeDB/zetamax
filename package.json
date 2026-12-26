@@ -9,7 +9,8 @@
     "prebuild": "node scripts/fetch-vosk-model.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "tsc --noEmit"
   },
   "devDependencies": {
     "jsdom": "^31.3.0",

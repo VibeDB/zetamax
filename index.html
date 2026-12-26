@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://huggingface.co https://hf.co https://*.huggingface.co https://*.hf.co wss://api.deepgram.com wss://api.openai.com; img-src 'self' data:; style-src 'self'; font-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
+    />
     <title>Zetamax</title>
     <link
       rel="icon"
@@ -37,15 +41,7 @@
 
           <div class="field">
             <label for="duration">Duration</label>
-            <select id="duration">
-              <option value="30">30 s</option>
-              <option value="60">60 s</option>
-              <option value="120">120 s</option>
-              <option value="180">180 s</option>
-              <option value="300">300 s</option>
-              <option value="600">600 s</option>
-              <option value="inf">∞</option>
-            </select>
+            <select id="duration"></select>
           </div>
 
           <fieldset id="standard-fields">
@@ -247,7 +243,7 @@
     </section>
 
     <section id="screen-history" hidden>
-      <div class="sheet sheet-wide">
+      <div class="sheet">
         <header class="sheet-head">
           <h1>History</h1>
           <button id="history-back" type="button" class="secondary">Settings</button>

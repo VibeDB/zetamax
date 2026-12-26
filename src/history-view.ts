@@ -73,6 +73,23 @@ export function createHistoryView(
   } = elements;
 
   let rankShown = RANK_PAGE;
+  let rankedCache: { sessions: SessionRecord[]; operation: string; order: string; rows: RankedProblem[] } | null = null;
+
+  function rankedRows(): RankedProblem[] {
+    const operation = rankOperationValue(rankOperation.value);
+    const order = rankOrder.value === 'easiest' ? 'easiest' : 'hardest';
+    if (
+      rankedCache &&
+      rankedCache.sessions === store.sessions &&
+      rankedCache.operation === operation &&
+      rankedCache.order === order
+    ) {
+      return rankedCache.rows;
+    }
+    const rows = rankedProblems(store.sessions, { operation, order });
+    rankedCache = { sessions: store.sessions, operation, order, rows };
+    return rows;
+  }
 
   function render(): void {
     renderScoreChart(scoreChart, scoreSeries(store.sessions));
@@ -115,9 +132,7 @@ export function createHistoryView(
 
   function renderRank(): void {
     problemRank.replaceChildren();
-    const operation = rankOperationValue(rankOperation.value);
-    const order = rankOrder.value === 'easiest' ? 'easiest' : 'hardest';
-    const rows = rankedProblems(store.sessions, { operation, order });
+    const rows = rankedRows();
     if (rows.length === 0) {
       const empty = document.createElement('p');
       empty.className = 'note';
@@ -179,19 +194,29 @@ export function createHistoryView(
       importFile.value = '';
       if (!file) return;
       const reader = new FileReader();
+      reader.onerror = () => {
+        historyMessage.textContent = 'That file could not be read.';
+      };
       reader.onload = () => {
+        let incoming: SessionRecord[];
         try {
-          const incoming = parseHistory(String(reader.result ?? ''));
-          const merged = mergeHistory(store.sessions, incoming);
-          const added = merged.length - store.sessions.length;
-          store.sessions = merged;
-          saveHistory(storage, store.sessions);
-          render();
-          historyMessage.textContent =
-            added === 0 ? 'No new sessions. Those were already saved.' : `Added ${added} session${added === 1 ? '' : 's'}.`;
+          incoming = parseHistory(String(reader.result ?? ''));
         } catch {
           historyMessage.textContent = 'That file is not a Zetamax history export.';
+          return;
         }
+        const merged = mergeHistory(store.sessions, incoming);
+        const added = merged.length - store.sessions.length;
+        try {
+          saveHistory(storage, merged);
+        } catch {
+          historyMessage.textContent = 'History could not be saved in this browser.';
+          return;
+        }
+        store.sessions = merged;
+        render();
+        historyMessage.textContent =
+          added === 0 ? 'No new sessions. Those were already saved.' : `Added ${added} session${added === 1 ? '' : 's'}.`;
       };
       reader.readAsText(file);
     },

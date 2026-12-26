@@ -1,13 +1,16 @@
 import { build as bundle } from 'esbuild';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vitest/config';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 
 const root = dirname(fileURLToPath(import.meta.url));
-const vadDist = resolve(root, 'node_modules/@ricky0123/vad-web/dist');
-const vadWasm = resolve(root, 'node_modules/@ricky0123/vad-web/node_modules/onnxruntime-web/dist');
-const whisperWasm = resolve(root, 'node_modules/@huggingface/transformers/dist');
+const require = createRequire(import.meta.url);
+const vadDist = resolve(dirname(require.resolve('@ricky0123/vad-web/package.json')), 'dist');
+const vadRequire = createRequire(require.resolve('@ricky0123/vad-web/package.json'));
+const vadWasm = dirname(vadRequire.resolve('onnxruntime-web'));
+const whisperWasm = dirname(require.resolve('@huggingface/transformers'));
 
 export default defineConfig({
   base: '/zetamax/',
@@ -16,7 +19,8 @@ export default defineConfig({
     exclude: ['@huggingface/transformers', '@ricky0123/vad-web', 'onnxruntime-web'],
   },
   build: {
-    chunkSizeWarningLimit: 7000,
+    // The Vosk browser bundle is about 5.8 MB; keep the warning just above that.
+    chunkSizeWarningLimit: 6000,
   },
   test: {
     include: ['tests/**/*.test.ts'],

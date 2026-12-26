@@ -1,4 +1,5 @@
 import { buildProfile, generateDrillProblem, recentProblems } from './adaptive';
+import type { WeightProfile } from './adaptive';
 import { drillEnding } from './duration';
 import { countedHistory, saveHistory } from './history';
 import { cloneSettings, countInHistoryEnabled, settingsError } from './settings';
@@ -61,6 +62,13 @@ export interface DrillSession {
 
 const PROBLEM_ERROR = 'These settings cannot make a fair problem. Widen the ranges or enable another operation.';
 
+const EMPTY_PROFILE: WeightProfile = {
+  standardObservations: 0,
+  chainObservations: 0,
+  exact: new Map(),
+  patterns: new Map(),
+};
+
 export function sessionRecordFromLive(
   session: Live,
   completed: boolean,
@@ -111,9 +119,31 @@ export function createDrillSession(deps: DrillSessionDeps): DrillSession {
     return record;
   }
 
+  let cachedSessions: SessionRecord[] | null = null;
+  let cachedLive: QuestionRecord[] | null = null;
+  let cachedLiveCount = -1;
+  let cachedProfile: ReturnType<typeof buildProfile> | null = null;
+
+  function currentProfile(): ReturnType<typeof buildProfile> {
+    const liveQuestions = live?.adaptiveQuestions ?? [];
+    if (
+      cachedProfile &&
+      cachedSessions === store.sessions &&
+      cachedLive === liveQuestions &&
+      cachedLiveCount === liveQuestions.length
+    ) {
+      return cachedProfile;
+    }
+    cachedSessions = store.sessions;
+    cachedLive = liveQuestions;
+    cachedLiveCount = liveQuestions.length;
+    cachedProfile = buildProfile(store.sessions, liveQuestions);
+    return cachedProfile;
+  }
+
   function makeProblem(current: Settings): { prompt: string; answer: number; operation: QuestionRecord['operation'] } {
     const liveQuestions = live?.questions ?? [];
-    const profile = buildProfile(store.sessions, live?.adaptiveQuestions ?? []);
+    const profile = current.adaptive ? currentProfile() : EMPTY_PROFILE;
     const recent = recentProblems(liveQuestions.map((question) => question.problem));
     return generateDrillProblem(current, Math.random, profile, recent);
   }

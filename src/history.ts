@@ -9,12 +9,10 @@ import {
   isSettings,
   stableSettingsJson,
 } from './settings';
-import type { QuestionRecord, SessionRecord } from './types';
-import { OP_LABEL } from './types';
+import type { QuestionRecord, RangePair, SessionRecord, Settings } from './types';
+import { OPERATIONS, OP_LABEL } from './types';
 
 export const HISTORY_KEY = 'zetamax.history.v1';
-
-const QUESTION_OPS = new Set(['add', 'sub', 'mul', 'div', 'chain']);
 
 export function serializeHistory(sessions: SessionRecord[]): string {
   return JSON.stringify({ version: 1, sessions }, null, 2);
@@ -280,8 +278,11 @@ function parseSession(value: unknown): SessionRecord {
     adaptive: adaptiveEnabled(value.settings),
     countInHistory: countInHistoryEnabled(value.settings),
   };
+  if (!hasIntegerSettings(settings)) throw new Error('Invalid session settings.');
   if (!isWhole(value.score) || value.score < 0) throw new Error('Invalid score.');
-  if (!isStoredDuration(value.durationSec)) throw new Error('Invalid duration.');
+  if (!isStoredDuration(value.durationSec) || settings.durationSec !== value.durationSec) {
+    throw new Error('Invalid duration.');
+  }
   if (!isWhole(value.elapsedMs) || value.elapsedMs < 0) throw new Error('Invalid elapsed time.');
   if (typeof value.completed !== 'boolean') throw new Error('Invalid session.');
   if (!Array.isArray(value.questions)) throw new Error('Invalid questions.');
@@ -305,7 +306,7 @@ function parseQuestion(value: unknown): QuestionRecord {
   if (typeof value.problem !== 'string' || value.problem.length === 0) {
     throw new Error('Invalid problem text.');
   }
-  if (typeof value.operation !== 'string' || !QUESTION_OPS.has(value.operation)) {
+  if (typeof value.operation !== 'string' || !isQuestionOperation(value.operation)) {
     throw new Error('Invalid operation type.');
   }
   if (typeof value.timeMs !== 'number' || !Number.isFinite(value.timeMs) || value.timeMs < 0) {
@@ -316,10 +317,36 @@ function parseQuestion(value: unknown): QuestionRecord {
   }
   return {
     problem: value.problem,
-    operation: value.operation as QuestionRecord['operation'],
+    operation: value.operation,
     timeMs: value.timeMs,
     answer: value.answer,
   };
+}
+
+function isQuestionOperation(value: string): value is QuestionRecord['operation'] {
+  return value === 'add' || value === 'sub' || value === 'mul' || value === 'div' || value === 'chain';
+}
+
+function hasIntegerSettings(settings: Settings): boolean {
+  if (!OPERATIONS.every((operation) => isIntegerRange(settings.standard.ranges[operation]))) return false;
+  if (settings.mode !== 'chain') return true;
+  const chain = settings.chain;
+  return (
+    Number.isInteger(chain.opCount) &&
+    chain.opCount >= 2 &&
+    chain.opCount <= 4 &&
+    Number.isInteger(chain.min) &&
+    Number.isInteger(chain.max) &&
+    chain.min >= 0 &&
+    chain.max <= 99999 &&
+    chain.min <= chain.max
+  );
+}
+
+function isIntegerRange(range: RangePair): boolean {
+  const values = [range.leftMin, range.leftMax, range.rightMin, range.rightMax];
+  if (values.some((value) => !Number.isInteger(value) || value < 0 || value > 99999)) return false;
+  return range.leftMin <= range.leftMax && range.rightMin <= range.rightMax;
 }
 
 function isWhole(value: unknown): value is number {

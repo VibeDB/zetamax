@@ -18,65 +18,67 @@ import { answerTone } from './voice-type';
 
 type ScreenName = 'settings' | 'play' | 'end' | 'history';
 
+const SCREEN_NAMES: ScreenName[] = ['settings', 'play', 'end', 'history'];
+
 const screens: Record<ScreenName, HTMLElement> = {
-  settings: must('screen-settings'),
-  play: must('screen-play'),
-  end: must('screen-end'),
-  history: must('screen-history'),
+  settings: must('screen-settings', HTMLElement),
+  play: must('screen-play', HTMLElement),
+  end: must('screen-end', HTMLElement),
+  history: must('screen-history', HTMLElement),
 };
 
-const form = must<HTMLFormElement>('settings-form');
-const presetSelect = must<HTMLSelectElement>('preset');
-const durationInput = must<HTMLSelectElement>('duration');
-const adaptiveInput = must<HTMLInputElement>('adaptive-enabled');
-const countInHistoryInput = must<HTMLInputElement>('count-in-history');
-const opCountInput = must<HTMLInputElement>('op-count');
-const operandMinInput = must<HTMLInputElement>('operand-min');
-const operandMaxInput = must<HTMLInputElement>('operand-max');
-const standardFields = must('standard-fields');
-const chainFields = must('chain-fields');
-const formError = must('form-error');
-const voiceInput = must<HTMLInputElement>('voice-enabled');
-const voiceNote = must('voice-note');
-const voiceOptions = must('voice-options');
-const voiceEngine = must<HTMLSelectElement>('voice-engine');
-const voiceKeyField = must('voice-key-field');
-const voiceKey = must<HTMLInputElement>('voice-key');
-const voiceSetupStatus = must('voice-setup-status');
-const startButton = must<HTMLButtonElement>('start');
-const openHistoryButton = must<HTMLButtonElement>('open-history');
-const playBand = must('play-band');
-const equation = must('equation');
-const problemEl = must('problem');
-const answerInput = must<HTMLInputElement>('answer');
-const answerCaret = must('answer-caret');
+const form = must('settings-form', HTMLFormElement);
+const presetSelect = must('preset', HTMLSelectElement);
+const durationInput = must('duration', HTMLSelectElement);
+const adaptiveInput = must('adaptive-enabled', HTMLInputElement);
+const countInHistoryInput = must('count-in-history', HTMLInputElement);
+const opCountInput = must('op-count', HTMLInputElement);
+const operandMinInput = must('operand-min', HTMLInputElement);
+const operandMaxInput = must('operand-max', HTMLInputElement);
+const standardFields = must('standard-fields', HTMLElement);
+const chainFields = must('chain-fields', HTMLElement);
+const formError = must('form-error', HTMLElement);
+const voiceInput = must('voice-enabled', HTMLInputElement);
+const voiceNote = must('voice-note', HTMLElement);
+const voiceOptions = must('voice-options', HTMLElement);
+const voiceEngine = must('voice-engine', HTMLSelectElement);
+const voiceKeyField = must('voice-key-field', HTMLElement);
+const voiceKey = must('voice-key', HTMLInputElement);
+const voiceSetupStatus = must('voice-setup-status', HTMLElement);
+const startButton = must('start', HTMLButtonElement);
+const openHistoryButton = must('open-history', HTMLButtonElement);
+const playBand = must('play-band', HTMLElement);
+const equation = must('equation', HTMLElement);
+const problemEl = must('problem', HTMLElement);
+const answerInput = must('answer', HTMLInputElement);
+const answerCaret = must('answer-caret', HTMLElement);
 const answerSlot = slotOf(answerInput);
-const voiceLive = must('voice-live');
-const voiceLiveText = must('voice-live-text');
-const voiceLiveOff = must<HTMLButtonElement>('voice-live-off');
-const scoreEl = must('score');
-const timerEl = must('timer');
-const endScore = must('end-score');
-const endDetail = must('end-detail');
-const endPace = must('end-pace');
-const endHistoryNote = must('end-history-note');
-const endOps = must('end-ops');
-const endSlow = must('end-slow');
-const againButton = must<HTMLButtonElement>('again');
-const endSettingsButton = must<HTMLButtonElement>('end-settings');
-const endHistoryButton = must<HTMLButtonElement>('end-history');
-const historyBackButton = must<HTMLButtonElement>('history-back');
-const exportButton = must<HTMLButtonElement>('export-history');
-const importButton = must<HTMLButtonElement>('import-history');
-const importFile = must<HTMLInputElement>('import-file');
-const historyMessage = must('history-message');
-const scoreChart = must('score-chart');
-const barChart = must('bar-chart');
-const rankOperation = must<HTMLSelectElement>('rank-operation');
-const rankOrder = must<HTMLSelectElement>('rank-order');
-const problemRank = must('problem-rank');
-const rankMoreButton = must<HTMLButtonElement>('rank-more');
-const sessionList = must('session-list');
+const voiceLive = must('voice-live', HTMLElement);
+const voiceLiveText = must('voice-live-text', HTMLElement);
+const voiceLiveOff = must('voice-live-off', HTMLButtonElement);
+const scoreEl = must('score', HTMLElement);
+const timerEl = must('timer', HTMLElement);
+const endScore = must('end-score', HTMLElement);
+const endDetail = must('end-detail', HTMLElement);
+const endPace = must('end-pace', HTMLElement);
+const endHistoryNote = must('end-history-note', HTMLElement);
+const endOps = must('end-ops', HTMLElement);
+const endSlow = must('end-slow', HTMLElement);
+const againButton = must('again', HTMLButtonElement);
+const endSettingsButton = must('end-settings', HTMLButtonElement);
+const endHistoryButton = must('end-history', HTMLButtonElement);
+const historyBackButton = must('history-back', HTMLButtonElement);
+const exportButton = must('export-history', HTMLButtonElement);
+const importButton = must('import-history', HTMLButtonElement);
+const importFile = must('import-file', HTMLInputElement);
+const historyMessage = must('history-message', HTMLElement);
+const scoreChart = must('score-chart', HTMLElement);
+const barChart = must('bar-chart', HTMLElement);
+const rankOperation = must('rank-operation', HTMLSelectElement);
+const rankOrder = must('rank-order', HTMLSelectElement);
+const problemRank = must('problem-rank', HTMLElement);
+const rankMoreButton = must('rank-more', HTMLButtonElement);
+const sessionList = must('session-list', HTMLElement);
 
 const store = { sessions: loadHistory(localStorage) };
 const settingsForm = createSettingsForm(
@@ -409,7 +411,7 @@ function timingDetail(session: SessionRecord): string {
 
 function show(next: ScreenName): void {
   screen = next;
-  for (const name of Object.keys(screens) as ScreenName[]) {
+  for (const name of SCREEN_NAMES) {
     screens[name].hidden = name !== next;
   }
   if (next === 'settings') {
@@ -473,10 +475,10 @@ function markDistractedQuestion(): void {
   drill.markDistracted();
 }
 
-function must<T extends HTMLElement>(id: string): T {
+function must<T extends HTMLElement>(id: string, ctor: new () => T): T {
   const node = document.getElementById(id);
-  if (!node) throw new Error(`Missing #${id}`);
-  return node as T;
+  if (!(node instanceof ctor)) throw new Error(`Missing #${id}`);
+  return node;
 }
 
 function slotOf(node: HTMLElement): HTMLElement {

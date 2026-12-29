@@ -650,8 +650,10 @@ summary {
     width: 100%;
   }
 
-  .rank-table {
-    min-width: 28rem;
+  .sessions th,
+  .sessions td {
+    padding-right: 0.3rem;
+    font-size: 0.92rem;
   }
 }
 
@@ -687,7 +689,7 @@ summary {
     touch-action: manipulation;
   }
 
-  #screen-play .hints {
+  .hints {
     display: none;
   }
 

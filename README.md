@@ -2,7 +2,7 @@
 
 A mental arithmetic drill, in the style of [Zetamac](https://arithmetic.zetamac.com/), for pilot selection practice (ENAC, AEON/PASS). It runs entirely in the browser: no account, no server, no tracking. Answers are typed. French voice answers are optional. Local engines stay on the device; Deepgram and OpenAI are used only when you add your own key.
 
-Standard mode serves one problem at a time. The answer field advances as soon as the typed number is correct. Subtraction is `(left + right) − left`, so answers are never negative. Division is `(left × right) ÷ left`, so the left range is the divisor and answers are always whole numbers. Zetamac's default ranges are the starting preset: addition 2–100 + 2–100, multiplication 2–12 × 2–100, subtraction of 2–100 from a sum in those ranges, and division by 2–12 with a quotient of 2–100. The timer defaults to 120 seconds. Other lengths are 30 seconds through 10 minutes, or unlimited, which runs until you press Esc.
+Standard mode serves one problem at a time. The answer field advances as soon as the typed number is correct. Subtraction is `(left + right) − left`, so answers are never negative. Division is `(left × right) ÷ left`, so the left range is the divisor and answers are always whole numbers. Zetamac's default ranges are the starting preset: addition 2–100 + 2–100, multiplication 2–12 × 2–100, subtraction of 2–100 from a sum in those ranges, and division by 2–12 with a quotient of 2–100. The timer defaults to 120 seconds. Other lengths are 30 seconds through 10 minutes, or unlimited, which runs until you press Esc or tap Stop.
 
 Chains are expressions such as `47 + 38 × 2` or `(125 − 48) ÷ 7`, solved with ordinary order of operations. Every intermediate value is a whole number. You can set the number of operations, the operand range, and whether parentheses are used.
 
@@ -23,6 +23,8 @@ Each finished run is saved locally: date, mode, settings, score, and the time ta
 | Esc | Results or history | Back to settings |
 | Digits, Backspace | Drill | Answer. No Enter key. |
 | Numpad Enter, numpad = | Drill | Confirm a wrong typed answer. The field turns red and the same problem stays. The next digit or minus replaces it. |
+
+On a phone or other coarse-pointer device, the drill shows Stop, Confirm, and Restart so those actions work with only the numeric keypad. Confirm matches numpad Enter. The keypad Enter or Go key also confirms. Answers are never negative, so there is no minus key. Settings, the recap, and History stay usable on a narrow screen.
 
 ## Voice
 

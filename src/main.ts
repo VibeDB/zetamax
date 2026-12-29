@@ -5,11 +5,12 @@ import type { DrillSession, Live } from './drill-session';
 import { formatClock, formatDuration, formatSeconds } from './format';
 import { loadHistory } from './history';
 import { createHistoryView } from './history-view';
-import { isKeyboardConfirmKey } from './keyboard-confirm';
+import { isConfirmKey } from './keyboard-confirm';
 import { drillRecap, formatTwoMinuteAverage } from './recap';
 import { countInHistoryEnabled, loadSettings, saveSettings, settingsError } from './settings';
 import { createSettingsForm } from './settings-form';
 import type { SessionRecord } from './types';
+import { coarsePointer, visualViewportBox } from './touch-play';
 import { isCloudEngine, loadVoiceKeys, loadVoicePrefs, saveVoiceKey, saveVoicePrefs } from './voice-prefs';
 import type { VoiceEngineId } from './voice-prefs';
 import { VoiceInput, loadVoiceEnabled, saveVoiceEnabled } from './voice';
@@ -58,6 +59,10 @@ const voiceLiveText = must('voice-live-text', HTMLElement);
 const voiceLiveOff = must('voice-live-off', HTMLButtonElement);
 const scoreEl = must('score', HTMLElement);
 const timerEl = must('timer', HTMLElement);
+const touchControls = must('touch-controls', HTMLElement);
+const touchStopButton = must('touch-stop', HTMLButtonElement);
+const touchConfirmButton = must('touch-confirm', HTMLButtonElement);
+const touchRestartButton = must('touch-restart', HTMLButtonElement);
 const endScore = must('end-score', HTMLElement);
 const endDetail = must('end-detail', HTMLElement);
 const endPace = must('end-pace', HTMLElement);
@@ -181,6 +186,30 @@ rankOrder.addEventListener('change', () => {
   historyView.renderRank();
 });
 rankMoreButton.addEventListener('click', () => historyView.showMoreRank());
+for (const input of document.querySelectorAll<HTMLInputElement>('input[type="number"]')) {
+  input.inputMode = 'numeric';
+}
+touchControls.addEventListener('pointerdown', (event) => {
+  if (event.target instanceof Element && event.target.closest('button')) event.preventDefault();
+});
+touchStopButton.addEventListener('click', () => {
+  if (screen === 'play') drill.finish('escape');
+});
+touchConfirmButton.addEventListener('click', () => {
+  if (screen !== 'play' || !drill.current()) return;
+  voice.noteTyped();
+  confirmTypedAnswer();
+  answerInput.focus();
+});
+touchRestartButton.addEventListener('click', () => {
+  if (screen === 'play' || screen === 'end') restart();
+});
+window.matchMedia('(pointer: coarse)').addEventListener('change', () => {
+  syncTouchControls();
+});
+window.visualViewport?.addEventListener('resize', syncPlayViewport);
+window.visualViewport?.addEventListener('scroll', syncPlayViewport);
+window.addEventListener('resize', syncPlayViewport);
 voiceInput.checked = voiceEnabled;
 voiceEngine.value = voicePrefs.engine;
 voice.setEngine(voicePrefs.engine);
@@ -222,6 +251,14 @@ voiceLiveOff.addEventListener('click', () => {
   if (screen === 'play') answerInput.focus();
 });
 answerInput.addEventListener('input', onAnswer);
+answerInput.addEventListener('beforeinput', (event) => {
+  if (!(event instanceof InputEvent) || screen !== 'play' || !drill.current()) return;
+  if (event.inputType === 'insertLineBreak' && coarsePointer()) {
+    event.preventDefault();
+    voice.noteTyped();
+    confirmTypedAnswer();
+  }
+});
 answerInput.addEventListener('keyup', () => answerField.placeCaret());
 answerInput.addEventListener('click', () => answerField.placeCaret());
 answerInput.addEventListener('blur', (event) => {
@@ -246,7 +283,7 @@ function onKeyDown(event: KeyboardEvent): void {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (screen === 'play' && editsAnswer(event.key)) voice.noteTyped();
 
-  if (screen === 'play' && drill.current() && isKeyboardConfirmKey(event.code)) {
+  if (screen === 'play' && drill.current() && isConfirmKey(event.code, event.key, coarsePointer())) {
     event.preventDefault();
     voice.noteTyped();
     confirmTypedAnswer();
@@ -320,7 +357,7 @@ function onAnswer(): void {
   if (answerField.voicing() || !live) return;
   voice.noteTyped();
   if (answerField.rejected()) {
-    answerField.writeKeyboard(answerField.readKeyboard());
+    answerField.applyRejectedInput(onAnswer);
     return;
   }
   const clean = answerField.sanitizeValue();
@@ -428,6 +465,18 @@ function show(next: ScreenName): void {
   }
   renderVoice();
   syncVoice();
+  syncTouchControls();
+}
+
+function syncTouchControls(): void {
+  touchControls.hidden = screen !== 'play' || !coarsePointer();
+  if (screen === 'play') syncPlayViewport();
+}
+
+function syncPlayViewport(): void {
+  const box = visualViewportBox(window.visualViewport, window.innerHeight);
+  document.documentElement.style.setProperty('--play-vv-top', `${box.top}px`);
+  document.documentElement.style.setProperty('--play-vv-height', `${box.height}px`);
 }
 
 function renderVoiceOptions(): void {

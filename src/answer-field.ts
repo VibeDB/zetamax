@@ -1,6 +1,7 @@
 import {
   confirmKeyboardAnswer,
   editRejectedAnswer,
+  editRejectedValue,
   startsNextAnswer,
 } from './keyboard-confirm';
 import type { KeyboardAnswer } from './keyboard-confirm';
@@ -27,6 +28,7 @@ export interface AnswerField {
   writeKeyboard(answer: KeyboardAnswer): void;
   confirmTyped(): void;
   applyRejectedKey(event: KeyboardEvent, onNextAnswer: () => void): boolean;
+  applyRejectedInput(onNextAnswer: () => void): void;
   paintSpoken(text: string): void;
 }
 
@@ -36,6 +38,7 @@ const INTERACTIVE_FOCUS =
 /** Refocus the answer field only when play lost focus without moving to another control. */
 export function shouldRefocusAnswer(relatedTarget: EventTarget | null): boolean {
   if (!(relatedTarget instanceof Element)) return true;
+  if (relatedTarget.closest('[data-keep-answer-focus]')) return true;
   return relatedTarget.closest(INTERACTIVE_FOCUS) === null;
 }
 
@@ -72,6 +75,7 @@ export function answerWidthCh(text: string, minusCh: number): number {
 export function createAnswerField(elements: AnswerFieldElements): AnswerField {
   const { input, caret, slot, playBand, equation } = elements;
   let rejected = false;
+  let rejectedValue = '';
   let voicing = false;
   let minusWidth: { font: string; ch: number } | null = null;
 
@@ -139,6 +143,7 @@ export function createAnswerField(elements: AnswerFieldElements): AnswerField {
 
   function writeKeyboard(answer: KeyboardAnswer): void {
     rejected = answer.rejected;
+    rejectedValue = answer.rejected ? answer.value : '';
     input.value = answer.value;
     input.setSelectionRange(answer.value.length, answer.value.length);
     paintKeyboardAnswer();
@@ -153,6 +158,7 @@ export function createAnswerField(elements: AnswerFieldElements): AnswerField {
     fitEquation,
     clear(): void {
       rejected = false;
+      rejectedValue = '';
       input.value = '';
       setTone('none');
       placeCaret();
@@ -179,8 +185,15 @@ export function createAnswerField(elements: AnswerFieldElements): AnswerField {
       if (startsNextAnswer(event.key)) onNextAnswer();
       return true;
     },
+    applyRejectedInput(onNextAnswer: () => void): void {
+      if (!rejected) return;
+      const next = editRejectedValue({ value: rejectedValue, rejected: true }, sanitize(input.value));
+      writeKeyboard(next);
+      if (!next.rejected && next.value !== '' && next.value !== '-') onNextAnswer();
+    },
     paintSpoken(text: string): void {
       rejected = false;
+      rejectedValue = '';
       voicing = true;
       input.value = text;
       input.setSelectionRange(text.length, text.length);

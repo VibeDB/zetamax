@@ -490,8 +490,18 @@ input.answer:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.touch-controls {
+  display: none;
+}
+
 .chart {
   width: 100%;
+}
+
+#session-list,
+#problem-rank {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .chart svg {
@@ -624,5 +634,69 @@ summary {
 @media (max-width: 420px) {
   .equation {
     font-size: 1.75rem;
+  }
+
+  .sheet {
+    padding: 1.25rem 0.9rem 2rem;
+  }
+
+  select,
+  .field-inline select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .field-inline {
+    width: 100%;
+  }
+
+  .sessions th,
+  .sessions td {
+    padding-right: 0.3rem;
+    font-size: 0.92rem;
+  }
+}
+
+@media (pointer: coarse) {
+  #screen-play {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: var(--play-vv-top, 0px);
+    width: 100%;
+    height: var(--play-vv-height, 100dvh);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .play-main {
+    padding: 0.6rem 0 0.35rem;
+    justify-content: center;
+    min-height: 0;
+  }
+
+  .touch-controls:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    padding: 0.55rem 0.75rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .touch-controls button {
+    min-height: 3rem;
+    padding: 0.65rem 0.4rem;
+    font-size: 1rem;
+    touch-action: manipulation;
+  }
+
+  .hints {
+    display: none;
+  }
+
+  .end-card,
+  #screen-settings,
+  #screen-history,
+  #screen-end {
+    min-height: 100dvh;
   }
 }

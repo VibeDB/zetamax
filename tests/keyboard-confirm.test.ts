@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   confirmKeyboardAnswer,
   editRejectedAnswer,
+  editRejectedValue,
+  isConfirmKey,
   isKeyboardConfirmKey,
 } from '../src/keyboard-confirm';
 import type { KeyboardAnswer } from '../src/keyboard-confirm';
@@ -17,6 +19,15 @@ describe('numpad confirm keys', () => {
     expect(isKeyboardConfirmKey('Enter')).toBe(false);
     expect(isKeyboardConfirmKey('Equal')).toBe(false);
     expect(isKeyboardConfirmKey('NumpadAdd')).toBe(false);
+  });
+
+  it('maps keypad Enter to confirm only on a coarse pointer', () => {
+    expect(isConfirmKey('Enter', 'Enter', true)).toBe(true);
+    expect(isConfirmKey('NumpadEnter', 'Enter', true)).toBe(true);
+    expect(isConfirmKey('Enter', 'Enter', false)).toBe(false);
+    expect(isConfirmKey('NumpadEnter', 'Enter', false)).toBe(true);
+    expect(isConfirmKey('NumpadEqual', '=', false)).toBe(true);
+    expect(isConfirmKey('Equal', '=', true)).toBe(false);
   });
 });
 
@@ -74,5 +85,28 @@ describe('editing a rejected answer', () => {
     expect(next).toEqual(typed('4'));
     expect(next.rejected).toBe(false);
     expect(Number(next.value)).toBe(4);
+  });
+});
+
+describe('editing a rejected answer from a virtual keyboard', () => {
+  it('replaces the rejected number when the next digit is appended or typed over', () => {
+    const rejected = confirmKeyboardAnswer(typed('12'));
+    expect(editRejectedValue(rejected, '124')).toEqual(typed('4'));
+    expect(editRejectedValue(rejected, '4')).toEqual(typed('4'));
+  });
+
+  it('clears when the keypad deletes from the rejected number', () => {
+    const rejected = confirmKeyboardAnswer(typed('27'));
+    expect(editRejectedValue(rejected, '2')).toEqual(typed(''));
+    expect(editRejectedValue(rejected, '')).toEqual(typed(''));
+  });
+
+  it('keeps the rejection when the value did not change', () => {
+    const rejected = confirmKeyboardAnswer(typed('15'));
+    expect(editRejectedValue(rejected, '15')).toEqual(typed('15', true));
+  });
+
+  it('does not rewrite a field that was never confirmed', () => {
+    expect(editRejectedValue(typed('12'), '123')).toEqual(typed('12'));
   });
 });

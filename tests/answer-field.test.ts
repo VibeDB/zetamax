@@ -66,6 +66,12 @@ describe('shouldRefocusAnswer', () => {
     expect(shouldRefocusAnswer(input)).toBe(false);
     expect(shouldRefocusAnswer(select)).toBe(false);
   });
+
+  it('refocuses after a play control that must keep the answer field focused', () => {
+    const button = document.createElement('button');
+    button.setAttribute('data-keep-answer-focus', '');
+    expect(shouldRefocusAnswer(button)).toBe(true);
+  });
 });
 
 describe('answerWidthCh', () => {

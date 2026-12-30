@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light" />
     <meta
       http-equiv="Content-Security-Policy"
@@ -207,6 +207,7 @@
                 class="answer"
                 type="text"
                 inputmode="numeric"
+                enterkeyhint="done"
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
@@ -221,6 +222,11 @@
         <span id="voice-live-text" role="status"></span>
         <button id="voice-live-off" type="button" class="secondary">Voice off</button>
       </p>
+      <div id="touch-controls" class="touch-controls" hidden>
+        <button id="touch-stop" type="button" class="secondary" data-keep-answer-focus>Stop</button>
+        <button id="touch-confirm" type="button" data-keep-answer-focus>Confirm</button>
+        <button id="touch-restart" type="button" class="secondary" data-keep-answer-focus>Restart</button>
+      </div>
       <p class="hints"><kbd>R</kbd> restart · <kbd>Esc</kbd> end</p>
     </section>
 

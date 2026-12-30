@@ -655,6 +655,10 @@ summary {
     padding-right: 0.3rem;
     font-size: 0.92rem;
   }
+
+  .rank-table th {
+    font-size: 0.78rem;
+  }
 }
 
 @media (pointer: coarse) {
